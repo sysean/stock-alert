@@ -12,7 +12,7 @@ export interface Harness {
   routes: Map<string, { status?: number; body: unknown } | (() => { status?: number; body: unknown })>;
 }
 
-export async function harness(options: { token?: string | null; env?: Record<string, string> } = {}): Promise<Harness> {
+export async function harness(options: { token?: string | null; env?: Record<string, string>; healthy?: boolean } = {}): Promise<Harness> {
   const home = await mkdtemp(join(tmpdir(), 'stock-alert-cli-'));
   await mkdir(join(home, '.stock-alert'), { recursive: true });
   if (options.token !== null) {
@@ -26,6 +26,9 @@ export async function harness(options: { token?: string | null; env?: Record<str
     routes: new Map(),
     ctx: undefined as unknown as CliContext,
   };
+  if (options.healthy !== false) {
+    h.routes.set('GET /health', { body: { ok: true } });
+  }
   h.ctx = {
     home,
     env: { ...options.env },

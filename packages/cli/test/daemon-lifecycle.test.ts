@@ -7,7 +7,7 @@ import { harness } from './helpers.js';
 const pidPath = (home: string) => join(home, '.stock-alert', 'daemon.pid');
 
 it('start spawns the daemon, waits for health and reports the pid', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.ctx.spawnDaemon = vi.fn(() => {
     h.routes.set('GET /health', { body: { ok: true } });
     return 4242;
@@ -18,7 +18,7 @@ it('start spawns the daemon, waits for health and reports the pid', async () => 
 });
 
 it('start is a no-op when the daemon is already healthy', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.routes.set('GET /health', { body: { ok: true } });
   await writeFile(pidPath(h.home), '77\n');
   h.ctx.isAlive = (pid) => pid === 77;
@@ -29,7 +29,7 @@ it('start is a no-op when the daemon is already healthy', async () => {
 });
 
 it('start removes a stale pidfile before spawning', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   await writeFile(pidPath(h.home), '999\n');
   h.ctx.spawnDaemon = () => {
     h.routes.set('GET /health', { body: { ok: true } });
@@ -40,14 +40,14 @@ it('start removes a stale pidfile before spawning', async () => {
 });
 
 it('start fails with exit 1 when the daemon never becomes healthy', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.ctx.spawnDaemon = () => 5;
   expect(await run(['daemon', 'start'], h.ctx)).toBe(1);
   expect(h.err.join('')).toContain('logs');
 });
 
 it('stop sends SIGTERM and waits for the process to exit', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   await writeFile(pidPath(h.home), '77\n');
   let alive = true;
   h.ctx.isAlive = () => alive;
@@ -59,7 +59,7 @@ it('stop sends SIGTERM and waits for the process to exit', async () => {
 });
 
 it('stop on a stale pidfile cleans it up and succeeds', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   await writeFile(pidPath(h.home), '77\n');
   expect(await run(['daemon', 'stop'], h.ctx)).toBe(0);
   expect(h.out.join('')).toContain('not running');
@@ -67,14 +67,14 @@ it('stop on a stale pidfile cleans it up and succeeds', async () => {
 });
 
 it('stop fails when the process refuses to exit', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   await writeFile(pidPath(h.home), '77\n');
   h.ctx.isAlive = () => true;
   expect(await run(['daemon', 'stop'], h.ctx)).toBe(1);
 });
 
 it('restart stops then starts', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   await writeFile(pidPath(h.home), '77\n');
   let alive = true;
   h.ctx.isAlive = () => alive;
@@ -90,7 +90,7 @@ it('restart stops then starts', async () => {
 });
 
 it('logs prints the tail of the daemon log', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   const logs = join(h.home, '.stock-alert', 'logs');
   await mkdir(logs, { recursive: true });
   const lines = Array.from({ length: 80 }, (_, i) => `line ${i + 1}`);
@@ -101,6 +101,6 @@ it('logs prints the tail of the daemon log', async () => {
 });
 
 it('logs reports a missing log file', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   expect(await run(['daemon', 'logs'], h.ctx)).toBe(1);
 });

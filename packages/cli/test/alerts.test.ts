@@ -26,7 +26,7 @@ it('add posts a normalized alert and prints a summary', async () => {
     h.ctx,
   );
   expect(code).toBe(0);
-  expect(h.requests[0]).toMatchObject({
+  expect(h.requests.find((r) => r.path === '/alerts')).toMatchObject({
     method: 'POST',
     path: '/alerts',
     body: {
@@ -51,7 +51,7 @@ it.each([
 ])('add rejects bad usage with exit 2: %j', async (argv) => {
   const h = await harness();
   expect(await run(argv, h.ctx)).toBe(2);
-  expect(h.requests).toHaveLength(0);
+  expect(h.requests.filter((r) => r.path !== '/health')).toHaveLength(0);
 });
 
 it('alerts lists rules, optionally filtered by code, and supports --json', async () => {

@@ -3,7 +3,7 @@ import { run } from '../src/program.js';
 import { harness } from './helpers.js';
 
 it('prints daemon status and exits 0', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.routes.set('GET /status', {
     body: { uptime: 65, pid: 99, pollIntervalSec: 30, marketOpen: true, counts: { watchlist: 2, alerts: 3 } },
   });
@@ -16,14 +16,14 @@ it('prints daemon status and exits 0', async () => {
 });
 
 it('prints raw JSON with --json', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.routes.set('GET /status', { body: { pid: 1 } });
   expect(await run(['daemon', 'status', '--json'], h.ctx)).toBe(0);
   expect(JSON.parse(h.out.join(''))).toEqual({ pid: 1 });
 });
 
 it('exits 3 when the daemon is unreachable', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   expect(await run(['daemon', 'status'], h.ctx)).toBe(3);
   expect(h.err.join('')).toContain('daemon');
 });
@@ -47,10 +47,10 @@ it('sends the bearer token and honours STOCKALERT_PORT', async () => {
 });
 
 it('exits 1 on an API error and 2 on bad usage', async () => {
-  const h = await harness();
+  const h = await harness({ healthy: false });
   h.routes.set('GET /status', { status: 500, body: { error: 'boom' } });
   expect(await run(['daemon', 'status'], h.ctx)).toBe(1);
   expect(h.err.join('')).toContain('boom');
-  const h2 = await harness();
+  const h2 = await harness({ healthy: false });
   expect(await run(['nope'], h2.ctx)).toBe(2);
 });

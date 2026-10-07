@@ -6,7 +6,7 @@ import { collectRows, renderLs } from './ls.js';
 import { renderTable } from './table.js';
 import type { AlertRow } from './types.js';
 import { logPath, startDaemon, stopDaemon } from './daemon-control.js';
-import { CliError, EXIT_USAGE, type CliContext } from './context.js';
+import { CliError, EXIT_UNREACHABLE, EXIT_USAGE, type CliContext } from './context.js';
 
 function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -15,6 +15,7 @@ function formatDuration(seconds: number): string {
   return h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
 }
 
+const AUTOSTART_COMMANDS = ['add', 'ls', 'watch'];
 const DIRECTIONS = ['up', 'down'];
 const REPEATS = ['once', 'rearm', 'every'];
 
@@ -47,6 +48,25 @@ export function buildProgram(ctx: CliContext): Command {
       writeOut: (s) => ctx.stdout(s),
       writeErr: (s) => ctx.stderr(s),
     });
+
+  program.option('--no-autostart', 'do not start the daemon automatically');
+  program.hook('preAction', async (_root, action) => {
+    if (action.parent !== program || !AUTOSTART_COMMANDS.includes(action.name())) {
+      return;
+    }
+    if (program.opts<{ autostart: boolean }>().autostart === false) {
+      return;
+    }
+    try {
+      await client.request('GET', '/health');
+    } catch (error) {
+      if (!(error instanceof CliError) || error.exitCode !== EXIT_UNREACHABLE) {
+        throw error;
+      }
+      const { pid } = await startDaemon(ctx);
+      ctx.stderr(`已启动后台服务 (pid=${pid})\n`);
+    }
+  });
 
   const daemon = program.command('daemon').description('manage the background daemon');
   daemon
