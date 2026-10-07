@@ -172,7 +172,7 @@ SQLite（`better-sqlite3`，WAL，`~/.stock-alert/state.db`），迁移用顺序
 ## 7. daemon（`packages/daemon/`）
 
 - 配置来源优先级：CLI flag > 环境变量 > `./stock-alert.config.json`（项目级）> `~/.stock-alert/config.json`。zod 校验，报错要指出具体字段。
-- 轮询：默认 `pollIntervalSec: 10`；只在 A 股交易时段轮询（09:15–11:30、13:00–15:00，周一至周五，交易日历由 tushare `trade_cal` 缓存，拿不到就退化为"工作日+本地节假日表"），非交易时段降到 60s 做一次轻量检查。
+- 轮询：默认 `pollIntervalSec: 30`；只在 A 股交易时段轮询（09:15–11:30、13:00–15:00，周一至周五，交易日历由 tushare `trade_cal` 缓存，拿不到就退化为"工作日+本地节假日表"），非交易时段降到 60s 做一次轻量检查。
 - 单轮流程：批量 `getQuotes(watchlist)` → 写快照 → 对每个 enabled alert 调 `evaluateAlert` → 触发的写 `events` → 分发通知 → 写 `deliveries`。
 - 失败处理：源错误指数退避（上限 5 分钟），连续失败 3 次发一条 `error` 事件到默认渠道（自诊断）；凭据错误（401/权限）立刻告警并停止轮询，避免刷屏。
 - 控制面：HTTP `127.0.0.1:8787`（配置可改），所有请求要 `Authorization: Bearer <token>`，token 由 daemon 首次启动生成并写 `~/.stock-alert/daemon.token`（0600）。

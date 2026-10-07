@@ -108,3 +108,7 @@ it('reports the exact invalid field path', async () => {
     }),
   ).rejects.toThrow(/pollIntervalSec|notifiers\.0\.id/);
 });
+
+it('defaults pollIntervalSec to 30', () => {
+  expect(configSchema.parse({}).pollIntervalSec).toBe(30);
+});

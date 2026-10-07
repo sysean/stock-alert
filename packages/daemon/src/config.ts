@@ -25,7 +25,7 @@ const secretsSchema = z.object({
 });
 
 export const configSchema = z.object({
-  pollIntervalSec: z.number().int().positive().default(10),
+  pollIntervalSec: z.number().int().positive().default(30),
   host: z.string().min(1).default('127.0.0.1'),
   port: z.number().int().positive().default(8787),
   notifiers: z.array(notifierSchema).default([{ id: 'console' }]),
