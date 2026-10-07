@@ -18,3 +18,11 @@ export {
   defaultHttpClient,
 } from './http.js';
 export type { HttpClient, HttpResponse } from './http.js';
+export { dispatchNotification } from './dispatch.js';
+export type {
+  Clock,
+  DeliveryLedger,
+  DispatchOptions,
+  DispatchResult,
+  SleepFn,
+} from './dispatch.js';
