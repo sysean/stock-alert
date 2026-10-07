@@ -10,3 +10,9 @@ export type {
   MarketCalendarOptions,
   TradeCalendarProvider,
 } from './market-calendar.js';
+export { runOnce } from './run-once.js';
+export type {
+  MarketDataBatch,
+  RunOnceDependencies,
+  RunOnceResult,
+} from './run-once.js';
