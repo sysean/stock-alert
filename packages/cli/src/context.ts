@@ -9,6 +9,8 @@ export interface CliContext {
   /** Starts the daemon detached and returns its pid. */
   spawnDaemon(): number;
   sleep(ms: number): Promise<void>;
+  /** Lets `logs -f` end; unset means run until interrupted. */
+  stopped?: () => boolean;
 }
 
 export class CliError extends Error {

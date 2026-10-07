@@ -1,5 +1,9 @@
 #!/usr/bin/env node
+import { mkdirSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { run } from './program.js';
 import type { CliContext } from './context.js';
 
@@ -19,7 +23,22 @@ const ctx: CliContext = {
   },
   kill: (pid, signal) => process.kill(pid, signal),
   spawnDaemon: () => {
-    throw new Error('not implemented');
+    const logs = join(process.env.HOME ?? homedir(), '.stock-alert', 'logs');
+    mkdirSync(logs, { recursive: true });
+    const out = openSync(join(logs, 'daemon.out'), 'a');
+    const bin =
+      process.env.STOCKALERTD_BIN ??
+      fileURLToPath(new URL('../../daemon/dist/main.js', import.meta.url));
+    const child = spawn(process.execPath, [bin], {
+      detached: true,
+      stdio: ['ignore', out, out],
+      env: process.env,
+    });
+    child.unref();
+    if (child.pid === undefined) {
+      throw new Error('failed to spawn daemon');
+    }
+    return child.pid;
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };

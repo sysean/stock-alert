@@ -1,5 +1,7 @@
 import { Command, CommanderError } from 'commander';
+import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { ApiClient } from './client.js';
+import { logPath, startDaemon, stopDaemon } from './daemon-control.js';
 import { CliError, EXIT_USAGE, type CliContext } from './context.js';
 
 function formatDuration(seconds: number): string {
@@ -47,6 +49,69 @@ export function buildProgram(ctx: CliContext): Command {
           '',
         ].join('\n'),
       );
+    });
+
+  daemon
+    .command('start')
+    .description('start the daemon in the background')
+    .action(async () => {
+      const { pid, alreadyRunning } = await startDaemon(ctx);
+      ctx.stdout(alreadyRunning ? `daemon already running (pid=${pid})\n` : `daemon started (pid=${pid})\n`);
+    });
+  daemon
+    .command('stop')
+    .description('stop the daemon')
+    .action(async () => {
+      ctx.stdout(
+        (await stopDaemon(ctx)) === 'stopped' ? 'daemon stopped\n' : 'daemon is not running\n',
+      );
+    });
+  daemon
+    .command('restart')
+    .description('restart the daemon')
+    .action(async () => {
+      await stopDaemon(ctx);
+      const { pid } = await startDaemon(ctx);
+      ctx.stdout(`daemon restarted (pid=${pid})\n`);
+    });
+  daemon
+    .command('logs')
+    .description('show daemon logs')
+    .option('-n, --lines <n>', 'number of lines', '50')
+    .option('-f, --follow', 'keep streaming new lines')
+    .action(async (options: { lines: string; follow?: boolean }) => {
+      const path = logPath(ctx);
+      let text: string;
+      try {
+        text = readFileSync(path, 'utf8');
+      } catch {
+        throw new CliError(`no log file at ${path}`);
+      }
+      const count = Number(options.lines);
+      const lines = text.split('\n');
+      if (lines[lines.length - 1] === '') {
+        lines.pop();
+      }
+      ctx.stdout(`${lines.slice(-count).join('\n')}\n`);
+      if (options.follow !== true) {
+        return;
+      }
+      let offset = statSync(path).size;
+      while (!(ctx.stopped?.() ?? false)) {
+        await ctx.sleep(500);
+        const size = statSync(path).size;
+        if (size < offset) {
+          offset = 0; // rotated
+        }
+        if (size > offset) {
+          const fd = openSync(path, 'r');
+          const buffer = Buffer.alloc(size - offset);
+          readSync(fd, buffer, 0, buffer.length, offset);
+          closeSync(fd);
+          ctx.stdout(buffer.toString('utf8'));
+          offset = size;
+        }
+      }
     });
 
   return program;
