@@ -7,6 +7,8 @@ import {
   type Alert,
   type AlertNotification,
   type Notifier,
+  type Quote,
+  type SymbolInfo,
 } from '@stock-alert/core';
 import {
   AlertRepository,
@@ -38,6 +40,8 @@ export interface DaemonOptions {
   dataDir: string;
   marketData?: MarketDataBatch;
   calendar?: { isMarketOpen(date: Date): Promise<boolean> };
+  /** Authoritative stock list (tushare stock_basic). Without it the quote source verifies codes. */
+  symbols?: { search(query: string): Promise<SymbolInfo[]> };
   calendarProvider?: TradeCalendarProvider;
   consoleSink?: (line: string) => void;
   clock?: { now(): Date };
@@ -123,6 +127,8 @@ export class Daemon {
 
   private readonly marketData: MarketDataBatch;
 
+  private readonly symbols: DaemonOptions['symbols'];
+
   private notifiers: Notifier[];
 
   private readonly monitor: FailureMonitor;
@@ -158,6 +164,7 @@ export class Daemon {
     this.notifiers = buildNotifiers(this.config, options.consoleSink);
 
     const kv = new KvRepository(this.storage);
+    this.symbols = options.symbols;
     if (options.marketData !== undefined) {
       this.marketData = options.marketData;
       this.calendar =
@@ -172,6 +179,9 @@ export class Daemon {
         createSourceRegistry({ token: this.config.secrets.tushareToken }),
       );
       this.marketData = router;
+      if (this.symbols === undefined && this.config.secrets.tushareToken !== undefined) {
+        this.symbols = router;
+      }
       const hasToken = this.config.secrets.tushareToken !== undefined;
       this.calendar =
         options.calendar ??
@@ -389,23 +399,65 @@ export class Daemon {
     return alert;
   }
 
-  /** Rejects unknown codes and caches the name and last close so the UI can show them even when the market is closed. */
+  /**
+   * Rejects unknown codes and caches the name and last close so the UI can show them even when the market is closed.
+   * tushare's stock list decides whether a code exists and what it is called; the realtime source only supplies
+   * the price, and verifies the code itself when tushare cannot answer.
+   */
   private async verifyStock(code: string): Promise<void> {
-    let quotes;
+    const name = await this.lookupName(code);
+    let quote: Quote | undefined;
+    let failure: unknown;
     try {
-      quotes = await this.marketData.getQuotes([code]);
+      quote = (await this.marketData.getQuotes([code])).find((candidate) => candidate.code === code);
     } catch (error) {
-      if (error instanceof MarketDataError && error.reason === 'not-found') {
+      failure = error;
+    }
+
+    if (name === undefined) {
+      if (failure !== undefined) {
+        if (failure instanceof MarketDataError && failure.reason === 'not-found') {
+          throw bad(`stock not found: ${code}`);
+        }
+        const message = failure instanceof Error ? failure.message : String(failure);
+        throw new ControlPlaneError(502, `cannot verify ${code} right now: ${message}`);
+      }
+      if (quote === undefined) {
         throw bad(`stock not found: ${code}`);
       }
-      const message = error instanceof Error ? error.message : String(error);
-      throw new ControlPlaneError(502, `cannot verify ${code} right now: ${message}`);
     }
-    const quote = quotes.find((candidate) => candidate.code === code);
-    if (quote === undefined) {
+    if (quote !== undefined) {
+      this.quotes.upsert(
+        { ...quote, ...(name === undefined ? {} : { name }) },
+        this.clock.now().toISOString(),
+      );
+    } else if (failure !== undefined) {
+      this.logger.warn('stock verified but no quote yet', { code });
+    }
+  }
+
+  /** Name from tushare, undefined when tushare cannot answer; throws 400 when it answers and the code is not listed. */
+  private async lookupName(code: string): Promise<string | undefined> {
+    if (this.symbols === undefined) {
+      return undefined;
+    }
+    let listed: SymbolInfo[];
+    try {
+      listed = await this.symbols.search('');
+    } catch (error) {
+      this.logger.warn('tushare stock list unavailable, falling back to quote source', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+    if (listed.length === 0) {
+      return undefined;
+    }
+    const hit = listed.find((symbol) => symbol.code === code);
+    if (hit === undefined) {
       throw bad(`stock not found: ${code}`);
     }
-    this.quotes.upsert(quote, this.clock.now().toISOString());
+    return hit.name;
   }
 
   /** Fills in names for stocks that were added before a quote was ever cached. */

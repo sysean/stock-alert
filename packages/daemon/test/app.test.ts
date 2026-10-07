@@ -6,7 +6,7 @@ import { MarketDataError } from '@stock-alert/core';
 import { openStorage } from '@stock-alert/core/storage';
 import { FakeSource } from '@stock-alert/sources';
 import { configSchema } from '../src/config.js';
-import { createDaemon, type Daemon } from '../src/app.js';
+import { createDaemon, type Daemon, type DaemonOptions } from '../src/app.js';
 
 let dir: string;
 let daemon: Daemon | undefined;
@@ -220,4 +220,83 @@ it('backfills names for watched stocks that have no cached quote on start', asyn
     headers: { authorization: `Bearer ${token}` },
   });
   expect(((await res.json()) as Array<{ name: string }>)[0]?.name).toBe('贵州茅台');
+});
+
+function withSymbols(symbols: DaemonOptions['symbols'], marketData: DaemonOptions['marketData'] = source) {
+  daemon = createDaemon({
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData,
+    symbols,
+    calendar: { isMarketOpen: async () => true },
+    autoSchedule: false,
+    pid: 9,
+    isAlive: () => false,
+  });
+  return daemon.start({ port: 0 }).then(async () => {
+    const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+    return (path: string, init?: RequestInit) =>
+      fetch(`http://127.0.0.1:${daemon!.port}${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      });
+  });
+}
+
+const list = [
+  { code: '600519.SH', name: '贵州茅台', exchange: 'SSE' },
+  { code: '000001.SZ', name: '平安银行', exchange: 'SZSE' },
+];
+const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
+
+it('tushare stock list is authoritative: unknown codes are rejected even if the quote source would answer', async () => {
+  source.setQuote(quote(10, '2026-10-06T07:00:00Z'));
+  const call = await withSymbols({ search: async () => list });
+  const res = await call('/alerts', post({ code: '600519', level: 1500, direction: 'up' }));
+  expect(res.status).toBe(200);
+  source.setQuote({ code: '688999.SH', price: 5, ts: '2026-10-06T07:00:00Z', source: 'fake' });
+  const unknown = await call('/alerts', post({ code: '688999', level: 6, direction: 'up' }));
+  expect(unknown.status).toBe(400);
+  expect(((await unknown.json()) as { error: string }).error).toContain('688999.SH');
+});
+
+it('takes the stock name from tushare, and still accepts when the quote source is down', async () => {
+  const call = await withSymbols(
+    { search: async () => list },
+    {
+      getQuotes: async () => {
+        throw new MarketDataError('sina down', { retryable: true, reason: 'network' });
+      },
+    },
+  );
+  const res = await call('/alerts', post({ code: '000001', level: 12, direction: 'up' }));
+  expect(res.status).toBe(200);
+});
+
+it('names come from tushare even when sina reports a different name', async () => {
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
+  const call = await withSymbols({ search: async () => list });
+  await call('/alerts', post({ code: '600519', level: 1500, direction: 'up' }));
+  const quotes = (await (await call('/quotes')).json()) as Array<{ name: string }>;
+  expect(quotes[0]?.name).toBe('贵州茅台');
+});
+
+it('falls back to the quote source when tushare is unavailable or returns nothing', async () => {
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
+  for (const symbols of [
+    { search: async () => { throw new Error('no permission'); } },
+    { search: async () => [] },
+  ]) {
+    const call = await withSymbols(symbols);
+    const ok = await call('/alerts', post({ code: '600519', level: 1500, direction: 'up' }));
+    expect(ok.status).toBe(200);
+    source.setQuotes([]);
+    const unknown = await call('/alerts', post({ code: '600519', level: 1600, direction: 'up' }));
+    expect(unknown.status).toBe(400);
+    await daemon!.stop();
+    await rm(dir, { recursive: true, force: true });
+    dir = await mkdtemp(join(tmpdir(), 'stock-alert-app-'));
+    source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
+  }
+  daemon = undefined;
 });
