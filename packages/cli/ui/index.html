@@ -4,28 +4,64 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>stock-alert</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314202B'/%3E%3Cpath d='M6 22h20' stroke='%23778' stroke-width='2'/%3E%3Cpath d='M18 5v22' stroke='%23F2B544' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23161D23'/%3E%3Cpath d='M5 21h22' stroke='%238D99A5' stroke-width='2'/%3E%3Cpath d='M19 6v21' stroke='%23F2F5F6' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <header class="top">
+  <header class="statusbar">
     <h1 class="brand">stock-alert</h1>
-    <div class="vitals" aria-live="polite">
-      <span class="vital" id="v-daemon"><span class="dot" id="v-dot"></span><span id="v-daemon-text">连接中</span></span>
+    <div class="vitals">
+      <span class="vital"><span class="lamp" id="lamp"></span><span id="v-daemon">连接中</span></span>
       <span class="vital" id="v-market"></span>
-      <span class="vital" id="v-poll"></span>
+      <span class="vital" id="v-refresh"></span>
     </div>
-    <button class="btn primary" id="open-add" type="button">添加提醒</button>
+    <button class="btn primary" id="open-add" type="button" title="快捷键 N">添加提醒</button>
   </header>
 
   <div class="banner" id="banner" role="alert" hidden></div>
 
-  <nav class="tabs" role="tablist" aria-label="页面">
-    <button role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">盯盘</button>
-    <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">提醒</button>
-    <button role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" tabindex="-1">事件</button>
-    <button role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false" tabindex="-1">渠道</button>
-  </nav>
+  <section class="rail" aria-label="告警概览">
+    <div class="mod" id="mod-near">
+      <span class="mod-label">接近触发</span>
+      <span class="mod-value" id="near-count">0</span>
+      <span class="mod-note">离提醒价位 1% 以内的股票</span>
+    </div>
+    <div class="mod" id="mod-fired">
+      <span class="mod-label">24 小时内触发</span>
+      <span class="mod-value" id="fired-count">0</span>
+      <span class="mod-note" id="fired-note">暂无</span>
+    </div>
+    <div class="mod" id="mod-feed">
+      <span class="mod-label">行情</span>
+      <span class="mod-value feed" id="feed-state">正常</span>
+      <span class="mod-note" id="feed-note"></span>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <nav class="tabs" role="tablist" aria-label="页面">
+      <button role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">盯盘</button>
+      <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">提醒</button>
+      <button role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" tabindex="-1">事件</button>
+      <button role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false" tabindex="-1">渠道</button>
+    </nav>
+    <div class="tools" id="board-tools">
+      <input class="search" id="search" type="search" placeholder="搜索代码或名称" aria-label="搜索代码或名称" autocomplete="off">
+      <select class="sort" id="sort" aria-label="排序">
+        <option value="proximity">离价位最近</option>
+        <option value="change">涨跌幅</option>
+        <option value="code">代码</option>
+      </select>
+    </div>
+    <div class="tools" id="events-tools" hidden>
+      <div class="segmented compact" role="group" aria-label="事件类型">
+        <button type="button" data-kind="all" aria-pressed="true">全部</button>
+        <button type="button" data-kind="fired" aria-pressed="false">触发</button>
+        <button type="button" data-kind="error" aria-pressed="false">错误</button>
+        <button type="button" data-kind="test" aria-pressed="false">测试</button>
+      </div>
+    </div>
+  </div>
 
   <main>
     <section id="panel-board" role="tabpanel" aria-labelledby="tab-board"></section>
@@ -33,6 +69,13 @@
     <section id="panel-events" role="tabpanel" aria-labelledby="tab-events" hidden></section>
     <section id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" hidden></section>
   </main>
+
+  <footer class="keys">
+    <span><kbd>N</kbd> 添加提醒</span>
+    <span><kbd>/</kbd> 搜索</span>
+    <span><kbd>1</kbd>–<kbd>4</kbd> 切换页面</span>
+    <span><kbd>R</kbd> 立即刷新</span>
+  </footer>
 
   <p class="toast" id="toast" role="status" aria-live="polite"></p>
 
@@ -42,10 +85,12 @@
       <label class="field">
         <span>股票代码</span>
         <input name="code" required inputmode="numeric" autocomplete="off" placeholder="600519 或 600519.SH">
+        <span class="preview" id="add-preview" aria-live="polite"></span>
       </label>
       <label class="field">
         <span>提醒价位</span>
         <input name="level" required type="number" step="any" min="0" inputmode="decimal" placeholder="1500">
+        <span class="preview" id="add-level-hint" aria-live="polite"></span>
       </label>
       <fieldset class="field">
         <legend>穿越方向</legend>

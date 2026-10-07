@@ -1,10 +1,36 @@
-import { buildRows, formatPct, positionPct, scaleFor } from './model.js';
+import {
+  buildRows,
+  deviationPct,
+  filterRows,
+  formatPct,
+  positionPct,
+  proximityOf,
+  quoteFreshness,
+  scaleFor,
+  sortRows,
+  summarize,
+} from './model.js';
 
 const REFRESH_MS = 3000;
 const REPEAT = { once: '只提醒一次', rearm: '回落后再提醒', every: '每次穿越' };
 const STATE = { armed: '待触发', fired: '已触发', disarmed: '等待回落', expired: '已用完' };
 const KIND = { fired: '触发', skipped: '跳过', error: '错误', test: '测试' };
 const TABS = ['board', 'alerts', 'events', 'channels'];
+
+function load(key, fallback) {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function save(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage unavailable: preferences just won't persist
+  }
+}
 
 const state = {
   tab: 'board',
@@ -17,6 +43,10 @@ const state = {
   expanded: new Set(),
   testResults: {},
   lastPrices: new Map(),
+  lastOk: null,
+  sort: load('sa.sort', 'proximity'),
+  query: '',
+  eventKind: 'all',
 };
 
 class ApiError extends Error {
@@ -64,6 +94,7 @@ function h(tag, props = {}, ...kids) {
 const $ = (selector) => document.querySelector(selector);
 const dirArrow = (d) => (d === 'up' ? '↑' : '↓');
 const num = (n) => String(n);
+const clock = (d) => d.toLocaleTimeString('zh-CN', { hour12: false });
 
 let toastTimer;
 function toast(message) {
@@ -79,26 +110,63 @@ function signClass(value) {
   return value > 0 ? 'up' : 'down';
 }
 
-/* ---------- vitals & banner ---------- */
+const marketOpen = () => Boolean(state.status && state.status.marketOpen);
 
-function renderVitals() {
+/* ---------- status bar & alarm rail ---------- */
+
+function renderStatusBar() {
   const s = state.status;
-  const dot = $('#v-dot');
-  $('#v-daemon-text').textContent = s ? '后台服务运行中' : '后台服务未连接';
-  dot.className = `dot ${s ? 'ok' : 'bad'}`;
-  $('#v-market').textContent = s ? (s.marketOpen ? '交易时段' : '休市中，不拉取行情') : '';
-  $('#v-poll').textContent = s ? `开市时每 ${s.pollIntervalSec} 秒检查一次` : '';
+  $('#lamp').className = `lamp ${s ? 'ok' : 'bad'}`;
+  $('#v-daemon').textContent = s ? '后台服务运行中' : '后台服务未连接';
+  $('#v-market').textContent = s ? (s.marketOpen ? `交易时段，每 ${s.pollIntervalSec} 秒检查` : '休市，暂停取行情') : '';
+  const refresh = $('#v-refresh');
+  if (!state.lastOk) {
+    refresh.textContent = '';
+    return;
+  }
+  const lag = Date.now() - state.lastOk.getTime();
+  refresh.textContent = lag > REFRESH_MS * 3 ? `数据已 ${Math.round(lag / 1000)} 秒未更新` : `刷新于 ${clock(state.lastOk)}`;
+  refresh.className = `vital${lag > REFRESH_MS * 3 ? ' warn' : ''}`;
+}
+
+function renderRail(rows) {
+  const summary = summarize(rows, state.events, new Date());
+  $('#near-count').textContent = String(summary.nearCount);
+  $('#mod-near').dataset.state = summary.nearCount > 0 ? 'warning' : 'idle';
+
+  $('#fired-count').textContent = String(summary.recentFires.length);
+  $('#mod-fired').dataset.state = summary.recentFires.length > 0 ? 'critical' : 'idle';
+  const latest = summary.recentFires[0];
+  if (latest) {
+    const name = state.quotes.find((q) => q.code === latest.code)?.name ?? latest.code;
+    $('#fired-note').textContent = `最近：${name} ${latest.direction ? dirArrow(latest.direction) : ''}${latest.level ?? ''}`;
+  } else {
+    $('#fired-note').textContent = '暂无';
+  }
+
+  const stale = rows.filter((r) => r.quoteTs && quoteFreshness(r.quoteTs, new Date(), marketOpen()).stale).length;
+  const feed = $('#feed-state');
+  const mod = $('#mod-feed');
+  if (summary.recentErrors.length > 0) {
+    feed.textContent = `出错 ${summary.recentErrors.length} 次`;
+    mod.dataset.state = 'critical';
+    $('#feed-note').textContent = summary.recentErrors[0].message ?? '';
+  } else if (stale > 0) {
+    feed.textContent = `${stale} 只滞后`;
+    mod.dataset.state = 'warning';
+    $('#feed-note').textContent = '交易时段内行情超过 3 分钟未更新';
+  } else {
+    feed.textContent = '正常';
+    mod.dataset.state = 'normal';
+    $('#feed-note').textContent = state.status && !state.status.marketOpen ? '休市，显示最近收盘价' : '';
+  }
 }
 
 function setBanner(offline) {
   const banner = $('#banner');
   banner.hidden = !offline;
   if (offline) {
-    banner.replaceChildren(
-      '连不上后台服务。在终端运行 ',
-      h('code', { text: 'sa daemon start' }),
-      ' 后，这里会自动恢复。',
-    );
+    banner.replaceChildren('连不上后台服务。在终端运行 ', h('code', { text: 'sa daemon start' }), ' 后，这里会自动恢复。');
   }
 }
 
@@ -113,14 +181,16 @@ function ladderFor(row) {
   const wrap = h('div', { class: 'ladder' });
   const shown = row.alerts.filter((a) => a.state !== 'expired' || a.enabled);
   const scale = scaleFor(row.price, shown.map((a) => a.level));
+  const nearestLevel = row.nearest ? row.nearest.alert.level : null;
+  const nearNearest = proximityOf(row) === 'near';
   for (const a of shown) {
     const dead = !a.enabled || a.state === 'expired';
+    const isNearest = !dead && a.level === nearestLevel;
+    const cls = ['tick', a.direction, dead ? 'dead' : '', isNearest ? 'nearest' : '', isNearest && nearNearest ? 'near' : '']
+      .filter(Boolean)
+      .join(' ');
     wrap.append(
-      h(
-        'span',
-        { class: `tick ${a.direction}${dead ? ' dead' : ''}`, style: `left:${positionPct(a.level, scale)}%` },
-        h('span', { class: 'lab', text: `${dirArrow(a.direction)}${num(a.level)}` }),
-      ),
+      h('span', { class: cls, style: `left:${positionPct(a.level, scale)}%` }, h('span', { class: 'lab', text: `${dirArrow(a.direction)}${num(a.level)}` })),
     );
   }
   const needle = h('span', { class: 'needle', 'aria-hidden': 'true' });
@@ -131,29 +201,19 @@ function ladderFor(row) {
 }
 
 function ladderSignature(row) {
-  return JSON.stringify(row.alerts.map((a) => [a.level, a.direction, a.enabled, a.state]));
-}
-
-function nextText(row) {
-  if (row.price === null) return h('span', { class: 'muted', text: '等待行情' });
-  if (!row.nearest) return h('span', { class: 'muted', text: '没有待触发的提醒' });
-  const { alert, distancePct } = row.nearest;
-  return h(
-    'span',
-    {},
-    `离 `,
-    h('strong', { text: `${dirArrow(alert.direction)}${num(alert.level)}` }),
-    ` 还差 ${Math.abs(distancePct).toFixed(2)}%`,
-  );
+  return JSON.stringify([row.alerts.map((a) => [a.level, a.direction, a.enabled, a.state]), row.nearest && row.nearest.alert.level, proximityOf(row)]);
 }
 
 function createRow(code) {
   const name = h('span', { class: 'name' });
   const codeEl = h('span', { class: 'code', text: code });
+  const tag = h('span', { class: 'tag critical', text: '已触发', hidden: true });
   const price = h('span', { class: 'price' });
+  const fresh = h('span', { class: 'fresh' });
   const chg = h('span', { class: 'chg' });
-  const next = h('span', { class: 'next' });
   const ladderHost = h('span', { class: 'ladder-host' });
+  const lvl = h('span', { class: 'lvl-cell' });
+  const dev = h('span', { class: 'dev-cell' });
   const head = h(
     'button',
     {
@@ -166,30 +226,53 @@ function createRow(code) {
         renderBoard();
       },
     },
-    h('span', { class: 'who' }, name, codeEl),
-    h('span', { class: 'quote' }, price, chg),
+    h('span', { class: 'who' }, name, h('span', {}, codeEl, tag)),
+    h('span', { class: 'px' }, price, fresh),
+    chg,
     ladderHost,
-    next,
+    lvl,
+    dev,
   );
   const detail = h('div', { class: 'detail', hidden: true });
   const el = h('article', { class: 'row', 'data-code': code }, head, detail);
-  return { el, head, name, codeEl, price, chg, next, ladderHost, detail, signature: '' };
+  return { el, head, name, codeEl, tag, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
 }
 
-function updateRow(parts, row) {
+function updateRow(parts, row, firedCodes) {
   parts.name.textContent = row.name ?? row.code;
   parts.codeEl.hidden = row.name === null;
   const previous = state.lastPrices.get(row.code);
   parts.price.textContent = row.price === null ? '-' : num(row.price);
   if (row.price !== null && previous !== undefined && previous !== row.price) {
-    parts.price.classList.remove('flash-up', 'flash-down');
+    parts.price.classList.remove('tint-up', 'tint-down');
     void parts.price.offsetWidth;
-    parts.price.classList.add(row.price > previous ? 'flash-up' : 'flash-down');
+    parts.price.classList.add(row.price > previous ? 'tint-up' : 'tint-down');
   }
   if (row.price !== null) state.lastPrices.set(row.code, row.price);
+  const fresh = quoteFreshness(row.quoteTs, new Date(), marketOpen());
+  parts.fresh.textContent = fresh.label;
+  parts.fresh.className = `fresh${fresh.stale ? ' stale' : ''}`;
   parts.chg.textContent = formatPct(row.changePct);
   parts.chg.className = `chg ${signClass(row.changePct)}`;
-  parts.next.replaceChildren(nextText(row));
+
+  const fired = firedCodes.has(row.code);
+  const prox = proximityOf(row);
+  parts.el.dataset.prox = prox;
+  parts.el.dataset.fired = fired ? '1' : '0';
+  parts.tag.hidden = !fired;
+
+  if (row.nearest) {
+    const a = row.nearest.alert;
+    parts.lvl.replaceChildren(`${dirArrow(a.direction)}${num(a.level)}`, h('span', { class: 'sub', text: REPEAT[a.repeat] ?? '' }));
+    const d = row.nearest.distancePct;
+    parts.dev.replaceChildren(
+      h('span', { class: prox === 'near' ? 'near' : '', text: `${d > 0 ? '+' : ''}${d.toFixed(2)}%` }),
+      h('span', { class: 'sub', text: prox === 'near' ? '接近触发' : '距价位' }),
+    );
+  } else {
+    parts.lvl.replaceChildren(h('span', { class: 'muted', text: '-' }));
+    parts.dev.replaceChildren(h('span', { class: 'muted', text: row.price === null ? '等待行情' : '-' }));
+  }
 
   const signature = ladderSignature(row);
   if (signature !== parts.signature || !parts.ladderHost.firstChild) {
@@ -206,6 +289,7 @@ function updateRow(parts, row) {
 
   const open = state.expanded.has(row.code);
   parts.head.setAttribute('aria-expanded', String(open));
+  parts.el.dataset.open = open ? '1' : '0';
   parts.detail.hidden = !open;
   if (open) parts.detail.replaceChildren(detailFor(row));
 }
@@ -237,46 +321,40 @@ function confirmButton(label, onConfirm, key) {
   return btn;
 }
 
-async function toggleAlert(alert, enabled) {
+async function mutate(action, success) {
   try {
-    await api('PATCH', `/alerts/${encodeURIComponent(alert.id)}`, { enabled });
-    toast(enabled ? '已启用提醒' : '已停用提醒');
+    await action();
+    toast(success);
   } catch (error) {
     toast(error.message);
   }
   await refresh();
 }
 
-async function removeAlert(alert) {
-  try {
-    await api('DELETE', `/alerts/${encodeURIComponent(alert.id)}`);
-    toast('已删除提醒');
-  } catch (error) {
-    toast(error.message);
-  }
-  await refresh();
-}
+const toggleAlert = (alert, enabled) =>
+  mutate(() => api('PATCH', `/alerts/${encodeURIComponent(alert.id)}`, { enabled }), enabled ? '已启用提醒' : '已停用提醒');
+const removeAlert = (alert) => mutate(() => api('DELETE', `/alerts/${encodeURIComponent(alert.id)}`), '已删除提醒');
 
-function alertLine(a) {
-  const toggle = h(
+function switchFor(alert) {
+  return h(
     'label',
-    { class: 'switch', title: a.enabled ? '停用' : '启用' },
-    h('input', {
-      type: 'checkbox',
-      checked: a.enabled,
-      'aria-label': `启用 ${a.code} ${a.level}`,
-      onchange: (event) => toggleAlert(a, event.target.checked),
-    }),
+    { class: 'switch', title: alert.enabled ? '停用' : '启用' },
+    h('input', { type: 'checkbox', checked: alert.enabled, 'aria-label': `启用 ${alert.code} ${alert.level}`, onchange: (e) => toggleAlert(alert, e.target.checked) }),
     h('span'),
   );
+}
+
+function alertLine(a, price) {
+  const dev = deviationPct(price, a.level);
   return h(
     'div',
     { class: 'alert-line' },
     h('span', { class: 'lvl', text: `${dirArrow(a.direction)} ${num(a.level)}` }),
+    h('span', { class: 'dev', text: dev === null ? '-' : `${dev > 0 ? '+' : ''}${dev.toFixed(2)}%` }),
     h('span', { class: 'a-rep', text: REPEAT[a.repeat] ?? a.repeat }),
     h('span', { class: 'a-state' }, stateChip(a)),
     h('span', { class: 'a-note muted', text: a.note ?? '' }),
-    h('span', { class: 'a-toggle' }, toggle),
+    h('span', { class: 'a-toggle' }, switchFor(a)),
     h('span', { class: 'a-del' }, confirmButton('删除', () => removeAlert(a), `alert:${a.id}`)),
   );
 }
@@ -286,7 +364,7 @@ function detailFor(row) {
   if (row.alerts.length === 0) {
     inner.append(h('p', { class: 'muted', text: '这只股票还没有提醒价位。' }));
   }
-  for (const a of row.alerts) inner.append(alertLine(a));
+  for (const a of row.alerts) inner.append(alertLine(a, row.price));
   inner.append(
     h(
       'div',
@@ -298,18 +376,13 @@ function detailFor(row) {
   return inner;
 }
 
-async function removeStock(code) {
-  try {
+const removeStock = (code) =>
+  mutate(async () => {
     for (const a of state.alerts.filter((x) => x.code === code)) {
       await api('DELETE', `/alerts/${encodeURIComponent(a.id)}`);
     }
     await api('DELETE', `/watchlist/${encodeURIComponent(code)}`);
-    toast(`已移除 ${code}`);
-  } catch (error) {
-    toast(error.message);
-  }
-  await refresh();
-}
+  }, `已移除 ${code}`);
 
 function emptyBoard() {
   return h(
@@ -318,19 +391,35 @@ function emptyBoard() {
     h('h2', { text: '还没有盯的股票' }),
     h('p', { text: '添加一个提醒价位，后台服务会在价格穿越时通知你。' }),
     h('button', { class: 'btn primary', type: 'button', text: '添加第一个提醒', onclick: () => openAdd() }),
-    h('p', { style: 'margin-top:18px' }, '也可以在终端运行 ', h('code', { text: 'sa add 600519 --at 1500 --direction up' })),
+    h('p', { style: 'margin-top:16px' }, '也可以在终端运行 ', h('code', { text: 'sa add 600519 --at 1500 --direction up' })),
+  );
+}
+
+function boardColumns() {
+  return h(
+    'div',
+    { class: 'cols', 'aria-hidden': 'true' },
+    ...['名称', '现价', '涨跌', '价位标尺', '最近价位', '偏差'].map((t) => h('span', { text: t })),
   );
 }
 
 function renderBoard() {
   const panel = $('#panel-board');
-  const rows = buildRows(state.watchlist, state.quotes, state.alerts);
-  if (rows.length === 0) {
+  const all = buildRows(state.watchlist, state.quotes, state.alerts);
+  const firedCodes = new Set(summarize(all, state.events, new Date()).recentFires.map((e) => e.code));
+  renderRail(all);
+  if (all.length === 0) {
     rowParts.clear();
     panel.replaceChildren(emptyBoard());
     return;
   }
-  if (panel.querySelector('.empty')) panel.replaceChildren();
+  const rows = sortRows(filterRows(all, state.query), state.sort);
+  let cols = panel.querySelector('.cols');
+  if (!cols) {
+    panel.replaceChildren();
+    cols = boardColumns();
+    panel.append(cols);
+  }
   const wanted = new Set(rows.map((r) => r.code));
   for (const [code, parts] of rowParts) {
     if (!wanted.has(code)) {
@@ -338,15 +427,20 @@ function renderBoard() {
       rowParts.delete(code);
     }
   }
+  panel.querySelector('.no-match')?.remove();
   rows.forEach((row, index) => {
     let parts = rowParts.get(row.code);
     if (!parts) {
       parts = createRow(row.code);
       rowParts.set(row.code, parts);
     }
-    updateRow(parts, row);
-    if (panel.children[index] !== parts.el) panel.insertBefore(parts.el, panel.children[index] ?? null);
+    updateRow(parts, row, firedCodes);
+    const anchor = panel.children[index + 1] ?? null;
+    if (anchor !== parts.el) panel.insertBefore(parts.el, anchor);
   });
+  if (rows.length === 0) {
+    panel.append(h('p', { class: 'muted no-match', style: 'padding:24px 0', text: `没有匹配“${state.query}”的股票。` }));
+  }
 }
 
 /* ---------- alerts tab ---------- */
@@ -354,46 +448,33 @@ function renderBoard() {
 function renderAlerts() {
   const panel = $('#panel-alerts');
   if (state.alerts.length === 0) {
-    panel.replaceChildren(
-      h('div', { class: 'empty' }, h('h2', { text: '没有提醒' }), h('button', { class: 'btn primary', type: 'button', text: '添加提醒', onclick: () => openAdd() })),
-    );
+    panel.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: '没有提醒' }), h('button', { class: 'btn primary', type: 'button', text: '添加提醒', onclick: () => openAdd() })));
     return;
   }
   const rows = [...state.alerts]
     .sort((a, b) => a.code.localeCompare(b.code) || b.level - a.level)
-    .map((a) =>
-      h(
+    .map((a) => {
+      const quote = state.quotes.find((q) => q.code === a.code);
+      const dev = deviationPct(quote ? quote.price : null, a.level);
+      return h(
         'tr',
         {},
-        h('td', { text: a.code }),
+        h('td', {}, h('strong', { text: quote?.name ?? a.code }), quote?.name ? h('span', { class: 'muted', text: ` ${a.code}` }) : null),
         h('td', { class: 'num', text: `${dirArrow(a.direction)} ${num(a.level)}` }),
+        h('td', { class: 'num', text: dev === null ? '-' : `${dev > 0 ? '+' : ''}${dev.toFixed(2)}%` }),
         h('td', { text: REPEAT[a.repeat] ?? a.repeat }),
         h('td', {}, stateChip(a)),
         h('td', { class: 'muted', text: a.notifiers && a.notifiers.length ? a.notifiers.join('、') : '全部渠道' }),
         h('td', { class: 'muted', text: a.note ?? '' }),
-        h(
-          'td',
-          {},
-          h(
-            'label',
-            { class: 'switch' },
-            h('input', { type: 'checkbox', checked: a.enabled, 'aria-label': `启用 ${a.code} ${a.level}`, onchange: (e) => toggleAlert(a, e.target.checked) }),
-            h('span'),
-          ),
-        ),
+        h('td', {}, switchFor(a)),
         h('td', {}, confirmButton('删除', () => removeAlert(a), `alert:${a.id}`)),
-      ),
-    );
+      );
+    });
   panel.replaceChildren(
     h(
       'div',
       { class: 'scroll' },
-      h(
-        'table',
-        { class: 'sheet' },
-        h('thead', {}, h('tr', {}, ...['股票', '价位', '触发后', '状态', '通知渠道', '备注', '启用', ''].map((t) => h('th', { text: t })))),
-        h('tbody', {}, rows),
-      ),
+      h('table', { class: 'sheet' }, h('thead', {}, h('tr', {}, ...['股票', '提醒价位', '偏差', '触发后', '状态', '通知渠道', '备注', '启用', ''].map((t) => h('th', { text: t })))), h('tbody', {}, rows)),
     ),
   );
 }
@@ -409,33 +490,26 @@ function formatTime(iso) {
 
 function renderEvents() {
   const panel = $('#panel-events');
-  if (state.events.length === 0) {
-    panel.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: '还没有事件' }), h('p', { text: '提醒触发、测试通知或行情出错时，会记录在这里。' })));
+  const events = state.events.filter((e) => state.eventKind === 'all' || e.kind === state.eventKind);
+  if (events.length === 0) {
+    panel.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: state.events.length === 0 ? '还没有事件' : '没有这一类事件' }), h('p', { text: '提醒触发、测试通知或行情出错时，会记录在这里。' })));
     return;
   }
-  const rows = state.events.map((e) =>
-    h(
+  const rows = events.map((e) => {
+    const name = state.quotes.find((q) => q.code === e.code)?.name;
+    return h(
       'tr',
       {},
       h('td', { class: 'muted', text: formatTime(e.ts) }),
-      h('td', {}, h('span', { class: `chip ${e.kind === 'error' ? '' : e.kind}`, text: KIND[e.kind] ?? e.kind })),
-      h('td', { text: e.code === 'system' ? '行情服务' : e.code }),
+      h('td', {}, h('span', { class: `chip ${e.kind === 'fired' ? 'fired' : e.kind === 'error' ? 'error' : ''}`, text: KIND[e.kind] ?? e.kind })),
+      h('td', { text: e.code === 'system' ? '行情服务' : name ? `${name} ${e.code}` : e.code }),
       h('td', { class: 'num', text: e.price === undefined ? '' : num(e.price) }),
       h('td', { text: e.level === undefined ? '' : `${dirArrow(e.direction)} ${num(e.level)}` }),
       h('td', { class: 'muted', text: e.message ?? '' }),
-    ),
-  );
+    );
+  });
   panel.replaceChildren(
-    h(
-      'div',
-      { class: 'scroll' },
-      h(
-        'table',
-        { class: 'sheet' },
-        h('thead', {}, h('tr', {}, ...['时间', '类型', '股票', '现价', '提醒价位', '说明'].map((t) => h('th', { text: t })))),
-        h('tbody', {}, rows),
-      ),
-    ),
+    h('div', { class: 'scroll' }, h('table', { class: 'sheet' }, h('thead', {}, h('tr', {}, ...['时间', '类型', '股票', '现价', '提醒价位', '说明'].map((t) => h('th', { text: t })))), h('tbody', {}, rows))),
   );
 }
 
@@ -447,14 +521,12 @@ async function testChannel(id) {
   try {
     const { results } = await api('POST', `/channels/${encodeURIComponent(id)}/test`);
     const failed = results.filter((r) => r.status !== 'sent');
-    state.testResults[id] = failed.length
-      ? { ok: false, text: failed.map((r) => r.error || '发送失败').join('；') }
-      : { ok: true, text: '测试消息已发送' };
+    state.testResults[id] = failed.length ? { ok: false, text: failed.map((r) => r.error || '发送失败').join('；') } : { ok: true, text: '测试消息已发送' };
   } catch (error) {
     state.testResults[id] = { ok: false, text: error.message };
   }
   renderChannels();
-  await loadEvents();
+  await refresh();
 }
 
 function renderChannels() {
@@ -470,10 +542,7 @@ function renderChannels() {
         'div',
         { class: 'channel' },
         h('span', { class: 'id', text: c.id }),
-        h('span', {
-          class: `result${result && result.ok === false ? ' bad' : ''}`,
-          text: !result ? '' : result.pending ? '发送中…' : result.text,
-        }),
+        h('span', { class: `result${result && result.ok === false ? ' bad' : result && result.ok ? ' ok' : ''}`, text: !result ? '' : result.pending ? '发送中…' : result.text }),
         h('button', { class: 'btn small', type: 'button', text: '发送测试', disabled: result && result.pending, onclick: () => testChannel(c.id) }),
       );
     }),
@@ -482,36 +551,40 @@ function renderChannels() {
 
 /* ---------- data loading ---------- */
 
-async function loadEvents() {
-  state.events = await api('GET', '/events?limit=60');
-  if (state.tab === 'events') renderEvents();
+let refreshing = null;
+function refresh() {
+  refreshing ??= doRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
 }
 
-async function refresh() {
+async function doRefresh() {
   try {
-    const [status, quotes, alerts, watchlist, channels] = await Promise.all([
+    const [status, quotes, alerts, watchlist, channels, events] = await Promise.all([
       api('GET', '/status'),
       api('GET', '/quotes'),
       api('GET', '/alerts'),
       api('GET', '/watchlist'),
       api('GET', '/channels'),
+      api('GET', '/events?limit=60'),
     ]);
-    Object.assign(state, { status, quotes, alerts, watchlist, channels });
+    Object.assign(state, { status, quotes, alerts, watchlist, channels, events, lastOk: new Date() });
     setBanner(false);
-    if (state.tab === 'events') await loadEvents();
-  } catch (error) {
+  } catch {
     state.status = null;
     setBanner(true);
-    renderVitals();
+    renderStatusBar();
     return;
   }
-  renderVitals();
+  renderStatusBar();
   renderBoard();
   if (state.tab === 'alerts') renderAlerts();
+  if (state.tab === 'events') renderEvents();
   if (state.tab === 'channels') renderChannels();
 }
 
-/* ---------- tabs ---------- */
+/* ---------- tabs & toolbar ---------- */
 
 function selectTab(tab, focus) {
   state.tab = tab;
@@ -523,9 +596,11 @@ function selectTab(tab, focus) {
     $(`#panel-${name}`).hidden = !selected;
     if (selected && focus) button.focus();
   }
+  $('#board-tools').hidden = tab !== 'board';
+  $('#events-tools').hidden = tab !== 'events';
   if (tab === 'alerts') renderAlerts();
   if (tab === 'channels') renderChannels();
-  if (tab === 'events') loadEvents().catch(() => {});
+  if (tab === 'events') renderEvents();
   history.replaceState(null, '', `#${tab}`);
 }
 
@@ -538,24 +613,114 @@ $('.tabs').addEventListener('keydown', (event) => {
   if (event.key === 'ArrowLeft') selectTab(TABS[(index + TABS.length - 1) % TABS.length], true);
 });
 
+$('#sort').value = state.sort;
+$('#sort').addEventListener('change', (event) => {
+  state.sort = event.target.value;
+  save('sa.sort', state.sort);
+  renderBoard();
+});
+$('#search').addEventListener('input', (event) => {
+  state.query = event.target.value;
+  renderBoard();
+});
+for (const button of document.querySelectorAll('#events-tools [data-kind]')) {
+  button.addEventListener('click', () => {
+    state.eventKind = button.dataset.kind;
+    for (const other of document.querySelectorAll('#events-tools [data-kind]')) {
+      other.setAttribute('aria-pressed', String(other === button));
+    }
+    renderEvents();
+  });
+}
+
 /* ---------- add dialog ---------- */
 
 const dialog = $('#add-dialog');
 const form = $('#add-form');
+let lookup = { code: '', token: 0, result: null };
+let lookupTimer;
+
+function setPreview(el, kind, ...kids) {
+  el.className = `preview${kind ? ` ${kind}` : ''}`;
+  el.replaceChildren(...kids);
+}
+
+function renderLevelHint() {
+  const el = $('#add-level-hint');
+  const level = Number(form.elements.level.value);
+  const price = lookup.result && lookup.result.price;
+  if (!Number.isFinite(level) || level <= 0 || typeof price !== 'number') {
+    setPreview(el, '');
+    return;
+  }
+  const dev = deviationPct(price, level);
+  const direction = form.elements.direction.value;
+  const wrongSide = (direction === 'up' && level <= price) || (direction === 'down' && level >= price);
+  const where = `${level > price ? '高于' : '低于'}现价 ${Math.abs(dev).toFixed(2)}%`;
+  if (wrongSide) {
+    setPreview(el, 'warn', `该价位${where}，${direction === 'up' ? '向上' : '向下'}穿越要等价格先${direction === 'up' ? '回落' : '反弹'}再越过它才会触发。`);
+  } else {
+    setPreview(el, 'ok', `该价位${where}。`);
+  }
+}
+
+async function runLookup() {
+  const raw = form.elements.code.value.trim();
+  const preview = $('#add-preview');
+  if (raw === '') {
+    lookup = { code: '', token: lookup.token + 1, result: null };
+    setPreview(preview, '');
+    renderLevelHint();
+    return;
+  }
+  if (!/^\d{6}(\.(SH|SZ|BJ))?$/i.test(raw)) {
+    setPreview(preview, '', '输入 6 位代码，例如 600519');
+    return;
+  }
+  const token = lookup.token + 1;
+  lookup = { code: raw, token, result: null };
+  setPreview(preview, '', '查询中…');
+  try {
+    const found = await api('GET', `/symbols/${encodeURIComponent(raw)}`);
+    if (lookup.token !== token) return;
+    lookup.result = found;
+    const closed = typeof found.price === 'number' ? `，最近价 ${found.price}` : '';
+    setPreview(preview, 'ok', h('strong', { text: found.name }), ` ${found.code}${closed}`);
+  } catch (error) {
+    if (lookup.token !== token) return;
+    setPreview(preview, 'bad', error.status === 404 ? '没有找到这只股票，请检查代码。' : error.message);
+  }
+  renderLevelHint();
+}
 
 function openAdd(code) {
   form.reset();
+  lookup = { code: '', token: lookup.token + 1, result: null };
+  setPreview($('#add-preview'), '');
+  setPreview($('#add-level-hint'), '');
   $('#add-error').hidden = true;
   if (code) form.elements.code.value = code.split('.')[0];
-  const list = $('#add-channel-list');
-  list.replaceChildren(
+  $('#add-channel-list').replaceChildren(
     ...state.channels.map((c) => h('label', {}, h('input', { type: 'checkbox', name: 'channel', value: c.id }), c.id)),
   );
   $('#add-channels').hidden = state.channels.length < 2;
   dialog.showModal();
-  (code ? form.elements.level : form.elements.code).focus();
+  if (code) {
+    runLookup();
+    form.elements.level.focus();
+  } else {
+    form.elements.code.focus();
+  }
 }
 
+form.elements.code.addEventListener('input', () => {
+  clearTimeout(lookupTimer);
+  lookupTimer = setTimeout(runLookup, 300);
+});
+form.elements.level.addEventListener('input', renderLevelHint);
+for (const radio of form.querySelectorAll('input[name="direction"]')) {
+  radio.addEventListener('change', renderLevelHint);
+}
 $('#open-add').addEventListener('click', () => openAdd());
 $('#add-cancel').addEventListener('click', () => dialog.close());
 
@@ -587,6 +752,35 @@ form.addEventListener('submit', async (event) => {
   await refresh();
 });
 
+/* ---------- keyboard ---------- */
+
+document.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey || dialog.open) return;
+  const target = event.target;
+  const typing = target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA');
+  if (typing) {
+    if (event.key === 'Escape' && target.id === 'search') {
+      target.value = '';
+      state.query = '';
+      renderBoard();
+      target.blur();
+    }
+    return;
+  }
+  if (event.key === 'n' || event.key === 'N') {
+    event.preventDefault();
+    openAdd();
+  } else if (event.key === '/') {
+    event.preventDefault();
+    selectTab('board');
+    $('#search').focus();
+  } else if (event.key === 'r' || event.key === 'R') {
+    refresh();
+  } else if (['1', '2', '3', '4'].includes(event.key)) {
+    selectTab(TABS[Number(event.key) - 1]);
+  }
+});
+
 /* ---------- start ---------- */
 
 const initial = location.hash.slice(1);
@@ -595,6 +789,7 @@ refresh();
 setInterval(() => {
   if (!document.hidden && !dialog.open) refresh();
 }, REFRESH_MS);
+setInterval(renderStatusBar, 1000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
