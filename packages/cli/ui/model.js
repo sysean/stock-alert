@@ -92,3 +92,78 @@ export function buildRows(watchlist, quotes, alerts) {
     };
   });
 }
+
+/** Signed distance of a level from the price, in percent of the price. */
+export function deviationPct(price, level) {
+  if (typeof price !== 'number' || price === 0) {
+    return null;
+  }
+  return ((level - price) / price) * 100;
+}
+
+export const NEAR_PCT = 1;
+
+/** 'near' = the nearest live level is within NEAR_PCT of the price; 'none' = nothing to watch. */
+export function proximityOf(row) {
+  if (!row.nearest) {
+    return 'none';
+  }
+  return Math.abs(row.nearest.distancePct) <= NEAR_PCT ? 'near' : 'far';
+}
+
+export function sortRows(rows, mode) {
+  const copy = [...rows];
+  const nullsLast = (value, dir) => (value === null || value === undefined ? Infinity : dir * value);
+  if (mode === 'change') {
+    return copy.sort((a, b) => nullsLast(a.changePct, -1) - nullsLast(b.changePct, -1));
+  }
+  if (mode === 'code') {
+    return copy.sort((a, b) => a.code.localeCompare(b.code));
+  }
+  return copy.sort(
+    (a, b) =>
+      (a.nearest ? Math.abs(a.nearest.distancePct) : Infinity) -
+        (b.nearest ? Math.abs(b.nearest.distancePct) : Infinity) || a.code.localeCompare(b.code),
+  );
+}
+
+export function filterRows(rows, query) {
+  const q = query.trim().toLowerCase();
+  if (q === '') {
+    return rows;
+  }
+  return rows.filter((r) => r.code.toLowerCase().includes(q) || (r.name ?? '').toLowerCase().includes(q));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function summarize(rows, events, now) {
+  const recent = events.filter((e) => now.getTime() - new Date(e.ts).getTime() <= DAY_MS);
+  return {
+    nearCount: rows.filter((r) => proximityOf(r) === 'near').length,
+    recentFires: recent.filter((e) => e.kind === 'fired'),
+    recentErrors: recent.filter((e) => e.kind === 'error'),
+  };
+}
+
+const STALE_AFTER_MS = 3 * 60 * 1000;
+const pad = (n) => String(n).padStart(2, '0');
+
+/** Human label for how fresh a quote is. While the market is open an old quote is flagged as stale. */
+export function quoteFreshness(ts, now, marketOpen) {
+  if (!ts) {
+    return { label: '无行情', stale: false };
+  }
+  const at = new Date(ts);
+  if (Number.isNaN(at.getTime())) {
+    return { label: '无行情', stale: false };
+  }
+  if (!marketOpen) {
+    return { label: `收盘 ${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, stale: false };
+  }
+  const hm = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  if (now.getTime() - at.getTime() > STALE_AFTER_MS) {
+    return { label: `${hm} 行情滞后`, stale: true };
+  }
+  return { label: `${hm}:${pad(at.getSeconds())}`, stale: false };
+}

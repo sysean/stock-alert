@@ -80,3 +80,84 @@ it('joins watchlist, quotes and alerts into sorted rows', () => {
   expect(moutai.nearest?.alert.level).toBe(1550);
   expect(rows[0].price).toBeNull();
 });
+
+import {
+  deviationPct,
+  filterRows,
+  proximityOf,
+  quoteFreshness,
+  sortRows,
+  summarize,
+} from '../ui/model.js';
+
+const row = (over: Record<string, unknown>) => ({
+  code: '600519.SH',
+  name: '贵州茅台',
+  price: 100,
+  changePct: 0,
+  nearest: null,
+  liveAlerts: [],
+  alerts: [],
+  ...over,
+});
+const near = (d: number) => ({ alert: { level: 100 * (1 + d / 100) }, distancePct: d });
+
+it('computes the signed deviation of a level from the price', () => {
+  expect(deviationPct(100, 103)).toBeCloseTo(3);
+  expect(deviationPct(100, 97)).toBeCloseTo(-3);
+  expect(deviationPct(null, 97)).toBeNull();
+  expect(deviationPct(0, 97)).toBeNull();
+});
+
+it('classifies proximity: near within 1%, otherwise far, none without a level', () => {
+  expect(proximityOf(row({ nearest: near(0.4) }))).toBe('near');
+  expect(proximityOf(row({ nearest: near(-1) }))).toBe('near');
+  expect(proximityOf(row({ nearest: near(1.01) }))).toBe('far');
+  expect(proximityOf(row({ nearest: null }))).toBe('none');
+});
+
+it('sorts by proximity (closest first, rows without levels last), change or code', () => {
+  const rows = [
+    row({ code: 'B', changePct: 1, nearest: near(5) }),
+    row({ code: 'A', changePct: -3, nearest: near(-0.5) }),
+    row({ code: 'C', changePct: null, nearest: null }),
+  ];
+  expect(sortRows(rows, 'proximity').map((r) => r.code)).toEqual(['A', 'B', 'C']);
+  expect(sortRows(rows, 'change').map((r) => r.code)).toEqual(['B', 'A', 'C']);
+  expect(sortRows(rows, 'code').map((r) => r.code)).toEqual(['A', 'B', 'C']);
+  expect(rows.map((r) => r.code)).toEqual(['B', 'A', 'C']);
+});
+
+it('filters rows by code or name, case-insensitively', () => {
+  const rows = [row({ code: '600519.SH', name: '贵州茅台' }), row({ code: '000001.SZ', name: '平安银行' })];
+  expect(filterRows(rows, '茅台')).toHaveLength(1);
+  expect(filterRows(rows, '0000')).toHaveLength(1);
+  expect(filterRows(rows, '  ')).toHaveLength(2);
+  expect(filterRows(rows, 'zzz')).toHaveLength(0);
+});
+
+it('summarizes near-trigger counts and fires from the last 24 hours', () => {
+  const now = new Date('2026-10-08T01:00:00Z');
+  const rows = [row({ nearest: near(0.5) }), row({ code: 'X', nearest: near(4) })];
+  const events = [
+    { kind: 'fired', code: '600519.SH', ts: '2026-10-07T23:00:00Z' },
+    { kind: 'fired', code: '600519.SH', ts: '2026-10-06T01:00:00Z' },
+    { kind: 'error', code: 'system', ts: '2026-10-07T23:30:00Z' },
+  ];
+  const summary = summarize(rows, events, now);
+  expect(summary.nearCount).toBe(1);
+  expect(summary.recentFires).toHaveLength(1);
+  expect(summary.recentErrors).toHaveLength(1);
+});
+
+it('describes quote freshness: closing price when closed, stale when open and old', () => {
+  const now = new Date('2026-10-08T02:00:00Z');
+  expect(quoteFreshness(null, now, true)).toEqual({ label: '无行情', stale: false });
+  const closed = quoteFreshness('2026-09-30T15:34:59+08:00', now, false);
+  expect(closed.label).toMatch(/收盘/);
+  expect(closed.stale).toBe(false);
+  expect(quoteFreshness('2026-10-08T01:59:30Z', now, true).stale).toBe(false);
+  const stale = quoteFreshness('2026-10-08T01:50:00Z', now, true);
+  expect(stale.stale).toBe(true);
+  expect(stale.label).toMatch(/滞后/);
+});
