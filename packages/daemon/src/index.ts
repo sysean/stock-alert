@@ -25,3 +25,11 @@ export type {
   EnsureApiTokenOptions,
   WatchlistStore,
 } from './control-plane.js';
+export { Logger, redact } from './logger.js';
+export type { LoggerOptions } from './logger.js';
+export { acquirePidfile, readPidfile, removePidfile } from './pidfile.js';
+export type { PidfileOptions } from './pidfile.js';
+export { PollScheduler } from './scheduler.js';
+export type { SchedulerOptions } from './scheduler.js';
+export { registerShutdown } from './shutdown.js';
+export type { ShutdownHooks, ShutdownStep, SignalSource } from './shutdown.js';
