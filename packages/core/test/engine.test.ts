@@ -58,3 +58,60 @@ it('fires when an armed alert crosses down to its level', () => {
     },
   });
 });
+
+it('expires a once alert after its first crossing', () => {
+  const onceAlert = { ...alert, repeat: 'once' as const };
+  const first = evaluateAlert(
+    onceAlert,
+    { name: 'armed', lastPrice: 99 },
+    quote(99),
+    quote(100),
+    now,
+  );
+
+  expect(first.fire).toBe(true);
+  expect(first.next.name).toBe('expired');
+
+  const second = evaluateAlert(
+    onceAlert,
+    first.next,
+    quote(99),
+    quote(100),
+    new Date(now.getTime() + 30_000),
+  );
+
+  expect(second.fire).toBe(false);
+  expect(second.next.name).toBe('expired');
+});
+
+it('repeats an every alert only after its cooldown while price stays on the crossing side', () => {
+  const first = evaluateAlert(
+    alert,
+    { name: 'armed', lastPrice: 99 },
+    quote(99),
+    quote(100),
+    now,
+  );
+
+  const beforeCooldown = evaluateAlert(
+    alert,
+    first.next,
+    quote(100),
+    quote(101),
+    new Date(now.getTime() + 899_000),
+  );
+  expect(beforeCooldown.fire).toBe(false);
+  expect(beforeCooldown.next.name).toBe('fired');
+
+  const atCooldown = evaluateAlert(
+    alert,
+    beforeCooldown.next,
+    quote(101),
+    quote(102),
+    new Date(now.getTime() + 900_000),
+  );
+  expect(atCooldown.fire).toBe(true);
+  expect(atCooldown.next.lastFiredAt).toBe(
+    new Date(now.getTime() + 900_000).toISOString(),
+  );
+});

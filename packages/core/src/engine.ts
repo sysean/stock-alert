@@ -14,6 +14,17 @@ export interface AlertEvaluation {
   next: AlertState;
 }
 
+function fired(alert: Alert, curr: Quote, now: Date): AlertEvaluation {
+  return {
+    fire: true,
+    next: {
+      name: alert.repeat === 'once' ? 'expired' : 'fired',
+      lastPrice: curr.price,
+      lastFiredAt: now.toISOString(),
+    },
+  };
+}
+
 export function evaluateAlert(
   alert: Alert,
   state: AlertState,
@@ -21,22 +32,48 @@ export function evaluateAlert(
   curr: Quote,
   now: Date,
 ): AlertEvaluation {
+  if (state.name === 'expired') {
+    return { fire: false, reason: 'expired', next: state };
+  }
+
+  if (alert.repeat === 'every' && state.name === 'fired') {
+    const onCrossingSide =
+      alert.direction === 'up'
+        ? curr.price >= alert.level
+        : curr.price <= alert.level;
+
+    if (!onCrossingSide) {
+      return {
+        fire: false,
+        reason: 'no-crossing',
+        next: { ...state, name: 'armed', lastPrice: curr.price },
+      };
+    }
+
+    const lastFiredAt = state.lastFiredAt
+      ? Date.parse(state.lastFiredAt)
+      : Number.NEGATIVE_INFINITY;
+    if (now.getTime() - lastFiredAt >= alert.cooldownSec * 1000) {
+      return fired(alert, curr, now);
+    }
+
+    return {
+      fire: false,
+      reason: 'cooldown',
+      next: { ...state, lastPrice: curr.price },
+    };
+  }
+
   const previousPrice = prev?.price ?? state.lastPrice;
   const crossed =
+    state.name === 'armed' &&
     previousPrice !== undefined &&
     (alert.direction === 'up'
       ? previousPrice < alert.level && curr.price >= alert.level
       : previousPrice > alert.level && curr.price <= alert.level);
 
   if (crossed) {
-    return {
-      fire: true,
-      next: {
-        name: 'fired',
-        lastPrice: curr.price,
-        lastFiredAt: now.toISOString(),
-      },
-    };
+    return fired(alert, curr, now);
   }
 
   return {
