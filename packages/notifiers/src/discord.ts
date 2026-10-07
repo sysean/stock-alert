@@ -11,6 +11,8 @@ export interface DiscordClock {
 export interface DiscordNotifierOptions {
   transport?: 'webhook' | string;
   webhookUrl?: string;
+  token?: string;
+  channelId?: string;
   env?: Record<string, string | undefined>;
   http?: HttpClient;
   clock?: DiscordClock;
@@ -77,51 +79,101 @@ export class DiscordNotifier implements Notifier {
 
   private readonly webhookUrl: string | undefined;
 
+  private readonly botToken: string | undefined;
+
+  private readonly channelId: string | undefined;
+
+  private readonly transport: 'webhook' | 'bot';
+
   private readonly http: HttpClient;
 
   public constructor(options: DiscordNotifierOptions = {}) {
     const transport = options.transport ?? 'webhook';
-    if (transport !== 'webhook') {
+    if (transport !== 'webhook' && transport !== 'bot') {
       throw new Error(`Unsupported Discord transport: ${transport}`);
     }
     const environment = options.env ?? defaultEnvironment();
+    this.transport = transport;
     this.webhookUrl = options.webhookUrl ?? environment.DISCORD_WEBHOOK_URL;
+    this.botToken = options.token ?? environment.DISCORD_BOT_TOKEN;
+    this.channelId = options.channelId ?? environment.DISCORD_CHANNEL_ID;
     this.http = options.http ?? defaultHttpClient;
+  }
+
+  private configurationError(): string | undefined {
+    if (this.transport === 'webhook') {
+      return validateWebhookUrl(this.webhookUrl);
+    }
+
+    if (this.botToken === undefined || this.botToken.trim() === '') {
+      return 'missing bot token';
+    }
+    if (this.channelId === undefined || this.channelId.trim() === '') {
+      return 'missing channel id';
+    }
+    if (!/^\d+$/.test(this.channelId)) {
+      return 'invalid channel id';
+    }
+    return undefined;
+  }
+
+  private requestTarget(): {
+    url: string;
+    headers: Record<string, string>;
+    errorPrefix: 'webhook' | 'bot';
+  } {
+    if (this.transport === 'webhook') {
+      return {
+        url: this.webhookUrl as string,
+        headers: { 'content-type': 'application/json' },
+        errorPrefix: 'webhook',
+      };
+    }
+
+    return {
+      url: `https://discord.com/api/v10/channels/${this.channelId as string}/messages`,
+      headers: {
+        Authorization: `Bot ${this.botToken as string}`,
+        'content-type': 'application/json',
+      },
+      errorPrefix: 'bot',
+    };
   }
 
   public async send(
     message: AlertNotification,
   ): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> {
-    const validationError = validateWebhookUrl(this.webhookUrl);
+    const validationError = this.configurationError();
     if (validationError !== undefined) {
       return { ok: false, error: validationError, retryable: false };
     }
 
+    const target = this.requestTarget();
     try {
       const response = await this.http.post(
-        this.webhookUrl as string,
+        target.url,
         { embeds: [toEmbed(message)] },
-        { 'content-type': 'application/json' },
+        target.headers,
       );
       if (response.status >= 200 && response.status < 300) {
         return { ok: true };
       }
       return {
         ok: false,
-        error: `Discord webhook returned HTTP ${response.status}`,
+        error: `Discord ${target.errorPrefix} returned HTTP ${response.status}`,
         retryable: response.status >= 500 || response.status === 429,
       };
     } catch {
       return {
         ok: false,
-        error: 'Discord webhook request failed',
+        error: `Discord ${target.errorPrefix} request failed`,
         retryable: true,
       };
     }
   }
 
   public async healthcheck(): Promise<void> {
-    const validationError = validateWebhookUrl(this.webhookUrl);
+    const validationError = this.configurationError();
     if (validationError !== undefined) {
       throw new Error(validationError);
     }
