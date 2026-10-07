@@ -35,3 +35,5 @@ export { registerShutdown } from './shutdown.js';
 export type { ShutdownHooks, ShutdownStep, SignalSource } from './shutdown.js';
 export { FailureMonitor } from './failure-monitor.js';
 export type { FailureMonitorOptions, FailureOutcome } from './failure-monitor.js';
+export { Daemon, createDaemon } from './app.js';
+export type { DaemonOptions } from './app.js';

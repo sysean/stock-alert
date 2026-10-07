@@ -1,0 +1,474 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  normalizeCode,
+  type Alert,
+  type AlertNotification,
+  type Notifier,
+} from '@stock-alert/core';
+import {
+  AlertRepository,
+  DeliveriesRepository,
+  EventRepository,
+  KvRepository,
+  openStorage,
+  QuoteCacheRepository,
+  WatchlistRepository,
+} from '@stock-alert/core/storage';
+import {
+  createDefaultNotifierRegistry,
+  DiscordNotifier,
+  dispatchNotification,
+  type SleepFn,
+} from '@stock-alert/notifiers';
+import { createMarketDataRouter, createSourceRegistry } from '@stock-alert/sources';
+import { ControlPlaneError, ControlPlaneServer } from './control-plane.js';
+import type { DaemonConfig } from './config.js';
+import { FailureMonitor } from './failure-monitor.js';
+import { Logger } from './logger.js';
+import { MarketCalendar, type TradeCalendarProvider } from './market-calendar.js';
+import { acquirePidfile, removePidfile } from './pidfile.js';
+import { runOnce, type MarketDataBatch } from './run-once.js';
+import { PollScheduler } from './scheduler.js';
+
+export interface DaemonOptions {
+  config: DaemonConfig;
+  dataDir: string;
+  marketData?: MarketDataBatch;
+  calendar?: { isMarketOpen(date: Date): Promise<boolean> };
+  calendarProvider?: TradeCalendarProvider;
+  consoleSink?: (line: string) => void;
+  clock?: { now(): Date };
+  sleep?: SleepFn;
+  pid?: number;
+  isAlive?: (pid: number) => boolean;
+  /** Set to false to drive polling manually through `tick()` (tests). */
+  autoSchedule?: boolean;
+  /** Called after `POST /daemon/shutdown` has been answered. */
+  onShutdownRequested?: () => void;
+  reloadConfig?: () => Promise<DaemonConfig>;
+}
+
+const REPEATS = ['once', 'rearm', 'every'] as const;
+const DIRECTIONS = ['up', 'down'] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function bad(message: string): ControlPlaneError {
+  return new ControlPlaneError(400, message);
+}
+
+function buildNotifiers(config: DaemonConfig, consoleSink?: (line: string) => void): Notifier[] {
+  const registry = createDefaultNotifierRegistry({ consoleSink });
+  const { secrets } = config;
+  registry.register(
+    'discord',
+    (entry) =>
+      new DiscordNotifier({
+        transport:
+          typeof entry.transport === 'string'
+            ? entry.transport
+            : secrets.discordBotToken !== undefined && secrets.discordWebhookUrl === undefined
+              ? 'bot'
+              : 'webhook',
+        webhookUrl: secrets.discordWebhookUrl,
+        token: secrets.discordBotToken,
+        channelId: secrets.discordChannelId,
+        env: {},
+      }),
+  );
+  const entries = [...config.notifiers];
+  const discordConfigured =
+    secrets.discordWebhookUrl !== undefined || secrets.discordBotToken !== undefined;
+  if (discordConfigured && !entries.some((entry) => entry.id === 'discord')) {
+    entries.push({ id: 'discord' });
+  }
+  return entries.map((entry) => registry.create(entry));
+}
+
+export class Daemon {
+  public port = 0;
+
+  public token = '';
+
+  private readonly options: DaemonOptions;
+
+  private config: DaemonConfig;
+
+  private readonly clock: { now(): Date };
+
+  private readonly startedAt: number;
+
+  private readonly pid: number;
+
+  private readonly storage;
+
+  private readonly alerts;
+
+  private readonly quotes;
+
+  private readonly events;
+
+  private readonly deliveries;
+
+  private readonly watchlist;
+
+  private readonly logger: Logger;
+
+  private readonly calendar: { isMarketOpen(date: Date): Promise<boolean> };
+
+  private readonly marketData: MarketDataBatch;
+
+  private notifiers: Notifier[];
+
+  private readonly monitor: FailureMonitor;
+
+  private readonly scheduler: PollScheduler;
+
+  private controlPlane?: ControlPlaneServer;
+
+  private stopping?: Promise<void>;
+
+  public constructor(options: DaemonOptions) {
+    this.options = options;
+    this.config = options.config;
+    this.clock = options.clock ?? { now: () => new Date() };
+    this.startedAt = this.clock.now().getTime();
+    this.pid = options.pid ?? process.pid;
+    mkdirSync(options.dataDir, { recursive: true });
+    this.storage = openStorage(join(options.dataDir, 'stock-alert.db'));
+    this.alerts = new AlertRepository(this.storage);
+    this.quotes = new QuoteCacheRepository(this.storage);
+    this.events = new EventRepository(this.storage);
+    this.deliveries = new DeliveriesRepository(this.storage);
+    this.watchlist = new WatchlistRepository(this.storage);
+    this.logger = new Logger({
+      dir: join(options.dataDir, 'logs'),
+      clock: this.clock,
+      secrets: Object.values(this.config.secrets).filter(
+        (value): value is string => typeof value === 'string',
+      ),
+    });
+    this.notifiers = buildNotifiers(this.config, options.consoleSink);
+
+    const kv = new KvRepository(this.storage);
+    if (options.marketData !== undefined) {
+      this.marketData = options.marketData;
+      this.calendar =
+        options.calendar ??
+        new MarketCalendar({
+          repository: kv,
+          provider: options.calendarProvider ?? (() => Promise.reject(new Error('no provider'))),
+          clock: this.clock,
+        });
+    } else {
+      const router = createMarketDataRouter(
+        createSourceRegistry({ token: this.config.secrets.tushareToken }),
+      );
+      this.marketData = router;
+      const hasToken = this.config.secrets.tushareToken !== undefined;
+      this.calendar =
+        options.calendar ??
+        new MarketCalendar({
+          repository: kv,
+          provider:
+            options.calendarProvider ??
+            (hasToken
+              ? (date) => router.getTradeCalendar(date)
+              : () => Promise.reject(new Error('no tushare token'))),
+          clock: this.clock,
+          warn: (message) => this.logger.warn(message),
+        });
+    }
+
+    this.monitor = new FailureMonitor({
+      pollIntervalSec: this.config.pollIntervalSec,
+      events: this.events,
+      notify: (notification) => this.dispatch(notification),
+    });
+    this.scheduler = new PollScheduler({
+      pollIntervalSec: this.config.pollIntervalSec,
+      calendar: this.calendar,
+      poll: (now) => this.poll(now),
+      clock: this.clock,
+      onSuccess: () => this.monitor.recordSuccess(),
+      onError: async (error) => {
+        this.logger.error('poll failed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        const outcome = await this.monitor.recordFailure(error, this.clock.now());
+        if (outcome.stop === true) {
+          this.logger.error('polling stopped: data source credentials rejected');
+        }
+        return outcome;
+      },
+    });
+  }
+
+  public async start(overrides: { port?: number } = {}): Promise<void> {
+    acquirePidfile(join(this.options.dataDir, 'daemon.pid'), this.pid, {
+      isAlive: this.options.isAlive,
+    });
+    try {
+      this.controlPlane = new ControlPlaneServer(this.controlPlaneDeps(), {
+        tokenFile: join(this.options.dataDir, 'daemon.token'),
+        host: this.config.host,
+        port: overrides.port ?? this.config.port,
+        apiToken: this.config.secrets.apiToken,
+      });
+      this.token = this.controlPlane.token;
+      await this.controlPlane.listen(overrides.port ?? this.config.port);
+      const address = this.controlPlane.server.address();
+      this.port = typeof address === 'object' && address !== null ? address.port : 0;
+    } catch (error) {
+      removePidfile(join(this.options.dataDir, 'daemon.pid'), this.pid);
+      throw error;
+    }
+    this.logger.info('daemon started', { pid: this.pid, port: this.port });
+    if (this.options.autoSchedule !== false) {
+      this.scheduler.start();
+    }
+  }
+
+  public stop(): Promise<void> {
+    this.stopping ??= (async () => {
+      await this.scheduler.stop();
+      await this.controlPlane?.close();
+      this.storage.close();
+      removePidfile(join(this.options.dataDir, 'daemon.pid'), this.pid);
+      this.logger.info('daemon stopped');
+    })();
+    return this.stopping;
+  }
+
+  /** Runs one scheduler cycle: market-hours gate, poll, failure handling. */
+  public tick(): Promise<void> {
+    return this.scheduler.tick();
+  }
+
+  private async poll(now: Date): Promise<void> {
+    if (!this.alerts.list().some((alert) => alert.enabled)) {
+      return;
+    }
+    const result = await runOnce(
+      {
+        marketData: this.marketData,
+        alerts: this.alerts,
+        quotes: this.quotes,
+        events: this.events,
+        deliveries: this.deliveries,
+        notifiers: this.notifiers,
+        sleep: this.options.sleep,
+        clock: this.clock,
+      },
+      now,
+    );
+    if (result.firedEventIds.length > 0) {
+      this.logger.info('alerts fired', { count: result.firedEventIds.length });
+    }
+  }
+
+  private dispatch(notification: AlertNotification): Promise<unknown> {
+    return dispatchNotification(notification, this.notifiers, {
+      repository: this.deliveries,
+      sleep: this.options.sleep,
+      clock: this.clock,
+    });
+  }
+
+  private controlPlaneDeps(): ConstructorParameters<typeof ControlPlaneServer>[0] {
+    return {
+      status: async () => ({
+        uptime: Math.floor((this.clock.now().getTime() - this.startedAt) / 1000),
+        pid: this.pid,
+        pollIntervalSec: this.config.pollIntervalSec,
+        marketOpen: await this.calendar.isMarketOpen(this.clock.now()),
+        counts: { watchlist: this.watchlist.list().length, alerts: this.alerts.list().length },
+      }),
+      quotes: () => this.quotes.list(),
+      watchlist: this.watchlist,
+      alerts: () => this.alerts.list(),
+      events: this.events,
+      channels: () => this.notifiers.map((n) => ({ id: n.id, kind: n.kind })),
+      onCreateAlert: (input) => this.createAlert(input),
+      onUpdateAlert: (id, patch) => this.updateAlert(id, patch),
+      onDeleteAlert: (id) => {
+        if (!this.alerts.delete(id)) {
+          throw new ControlPlaneError(404, `alert not found: ${id}`);
+        }
+        return { id, deleted: true };
+      },
+      onAlertTest: async (id) => {
+        const alert = this.alerts.get(id);
+        if (alert === undefined) {
+          throw new ControlPlaneError(404, `alert not found: ${id}`);
+        }
+        return this.sendTest(this.notifiers, alert.code, alert.level, alert.direction, id);
+      },
+      onChannelTest: async (id) => {
+        const notifier = this.notifiers.find((n) => n.id === id);
+        if (notifier === undefined) {
+          throw new ControlPlaneError(404, `channel not found: ${id}`);
+        }
+        return this.sendTest([notifier], 'test', 0, 'up', 'test');
+      },
+      onReload: async () => {
+        if (this.options.reloadConfig === undefined) {
+          return;
+        }
+        this.config = await this.options.reloadConfig();
+        this.notifiers = buildNotifiers(this.config, this.options.consoleSink);
+        this.logger.info('config reloaded (notifiers rebuilt; restart to change polling)');
+      },
+      onShutdown: () => {
+        setImmediate(() => this.options.onShutdownRequested?.());
+      },
+    };
+  }
+
+  private async sendTest(
+    notifiers: Notifier[],
+    code: string,
+    level: number,
+    direction: 'up' | 'down',
+    alertId: string,
+  ): Promise<unknown> {
+    const now = this.clock.now();
+    const event = this.events.create({ code, kind: 'test', ts: now.toISOString() });
+    const results = await dispatchNotification(
+      {
+        title: 'Test notification',
+        body: 'stock-alert test message',
+        severity: 'info',
+        alertId,
+        eventId: event.id,
+        code,
+        price: 0,
+        level,
+        direction,
+        firedAt: now.toISOString(),
+      },
+      notifiers,
+      { repository: this.deliveries, sleep: this.options.sleep, clock: this.clock },
+    );
+    return { results };
+  }
+
+  private createAlert(input: unknown): Alert {
+    if (!isRecord(input)) {
+      throw bad('request body must be an object');
+    }
+    const alert: Alert = {
+      id: randomUUID(),
+      code: this.parseCode(input.code),
+      level: this.parseLevel(input.level),
+      direction: this.parseEnum(input.direction, DIRECTIONS, 'direction', undefined),
+      repeat: this.parseEnum(input.repeat, REPEATS, 'repeat', 'once'),
+      rearmPct: this.parseNumber(input.rearmPct, 'rearmPct', 0.3),
+      cooldownSec: this.parseNumber(input.cooldownSec, 'cooldownSec', 900),
+      notifiers: this.parseNotifiers(input.notifiers),
+      ...(typeof input.note === 'string' ? { note: input.note } : {}),
+      enabled: input.enabled === false ? false : true,
+      createdAt: this.clock.now().toISOString(),
+    };
+    this.alerts.create(alert);
+    this.watchlist.add({ code: alert.code, addedAt: alert.createdAt });
+    return alert;
+  }
+
+  private updateAlert(id: string, patch: unknown): Alert {
+    const existing = this.alerts.get(id);
+    if (existing === undefined) {
+      throw new ControlPlaneError(404, `alert not found: ${id}`);
+    }
+    if (!isRecord(patch)) {
+      throw bad('request body must be an object');
+    }
+    const next: Alert = {
+      ...existing,
+      ...(patch.level === undefined ? {} : { level: this.parseLevel(patch.level) }),
+      ...(patch.direction === undefined
+        ? {}
+        : { direction: this.parseEnum(patch.direction, DIRECTIONS, 'direction', undefined) }),
+      ...(patch.repeat === undefined
+        ? {}
+        : { repeat: this.parseEnum(patch.repeat, REPEATS, 'repeat', undefined) }),
+      ...(patch.rearmPct === undefined
+        ? {}
+        : { rearmPct: this.parseNumber(patch.rearmPct, 'rearmPct', 0) }),
+      ...(patch.cooldownSec === undefined
+        ? {}
+        : { cooldownSec: this.parseNumber(patch.cooldownSec, 'cooldownSec', 0) }),
+      ...(patch.notifiers === undefined ? {} : { notifiers: this.parseNotifiers(patch.notifiers) }),
+      ...(typeof patch.note === 'string' ? { note: patch.note } : {}),
+      ...(typeof patch.enabled === 'boolean' ? { enabled: patch.enabled } : {}),
+    };
+    this.alerts.update(next);
+    return next;
+  }
+
+  private parseCode(value: unknown): string {
+    if (typeof value !== 'string') {
+      throw bad('code is required');
+    }
+    try {
+      return normalizeCode(value);
+    } catch (error) {
+      throw bad(error instanceof Error ? error.message : 'invalid code');
+    }
+  }
+
+  private parseLevel(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      throw bad('level must be a positive number');
+    }
+    return value;
+  }
+
+  private parseNumber(value: unknown, name: string, fallback: number): number {
+    if (value === undefined) {
+      return fallback;
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw bad(`${name} must be a non-negative number`);
+    }
+    return value;
+  }
+
+  private parseEnum<T extends string>(
+    value: unknown,
+    allowed: readonly T[],
+    name: string,
+    fallback: T | undefined,
+  ): T {
+    if (value === undefined && fallback !== undefined) {
+      return fallback;
+    }
+    if (typeof value !== 'string' || !allowed.includes(value as T)) {
+      throw bad(`${name} must be one of: ${allowed.join(', ')}`);
+    }
+    return value as T;
+  }
+
+  private parseNotifiers(value: unknown): string[] {
+    if (value === undefined) {
+      return [];
+    }
+    if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+      throw bad('notifiers must be an array of channel ids');
+    }
+    const known = new Set(this.notifiers.map((n) => n.id));
+    const unknown = (value as string[]).filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw bad(`unknown notifier: ${unknown.join(', ')}`);
+    }
+    return value as string[];
+  }
+}
+
+export function createDaemon(options: DaemonOptions): Daemon {
+  return new Daemon(options);
+}
