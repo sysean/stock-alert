@@ -10,3 +10,13 @@ export type {
   HttpResponse,
   SinaSourceOptions,
 } from './sina.js';
+export {
+  TushareSource,
+} from './tushare.js';
+export type {
+  Clock,
+  TradeCalendarEntry,
+  TushareResponse,
+  TushareSourceOptions,
+} from './tushare.js';
+export type { HttpClient as SharedHttpClient, HttpResponse as SharedHttpResponse } from './http.js';

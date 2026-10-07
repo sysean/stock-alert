@@ -1,14 +1,12 @@
 import { normalizeCode } from '@stock-alert/core';
 import type { MarketDataSource, Quote } from '@stock-alert/core';
+import {
+  defaultHttpClient,
+  type HttpClient,
+  type HttpResponse,
+} from './http.js';
 
-export interface HttpResponse {
-  status: number;
-  arrayBuffer(): Promise<ArrayBuffer | Uint8Array>;
-}
-
-export interface HttpClient {
-  get(url: string, headers?: Record<string, string>): Promise<HttpResponse>;
-}
+export type { HttpClient, HttpResponse } from './http.js';
 
 export interface SinaSourceOptions {
   http?: HttpClient;
@@ -18,16 +16,6 @@ export interface SinaSourceOptions {
 const DEFAULT_BASE_URL = 'https://hq.sinajs.cn';
 const REFERER = 'https://finance.sina.com.cn';
 const MAX_CODES_PER_REQUEST = 50;
-
-const defaultHttpClient: HttpClient = {
-  async get(url, headers): Promise<HttpResponse> {
-    const response = await fetch(url, { headers });
-    return {
-      status: response.status,
-      arrayBuffer: () => response.arrayBuffer(),
-    };
-  },
-};
 
 export function toSinaCode(code: string): string {
   const normalized = normalizeCode(code);
