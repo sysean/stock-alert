@@ -32,7 +32,11 @@ importers:
 
   packages/daemon: {}
 
-  packages/notifiers: {}
+  packages/notifiers:
+    dependencies:
+      '@stock-alert/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/sources:
     dependencies:
