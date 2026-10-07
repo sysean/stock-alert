@@ -116,3 +116,34 @@ it('runs shutdown steps once, in order, surviving failures', async () => {
   expect(order).toEqual(['timer', 'db', 'pidfile']);
   expect(done).toHaveBeenCalledTimes(1);
 });
+
+it('uses the delay returned by onError and stops when asked', async () => {
+  const timers = fakeTimers();
+  const onError = vi
+    .fn()
+    .mockReturnValueOnce({ delayMs: 40_000 })
+    .mockReturnValueOnce({ stop: true });
+  const onSuccess = vi.fn();
+  let fail = true;
+  const scheduler = new PollScheduler({
+    pollIntervalSec: 10,
+    calendar: { isMarketOpen: async () => true },
+    poll: async () => {
+      if (fail) throw new Error('down');
+    },
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    onError,
+    onSuccess,
+  });
+  scheduler.start();
+  await timers.fire();
+  expect(timers.pending()?.ms).toBe(40_000);
+  await timers.fire();
+  expect(timers.pending()).toBeUndefined();
+  expect(onSuccess).not.toHaveBeenCalled();
+  fail = false;
+  scheduler.start();
+  await timers.fire();
+  expect(onSuccess).toHaveBeenCalledTimes(1);
+});

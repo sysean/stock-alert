@@ -6,7 +6,13 @@ export interface SchedulerOptions {
   clock?: { now(): Date };
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
-  onError?: (error: unknown) => void;
+  onError?: (error: unknown) => FailureDirective | void | Promise<FailureDirective | void>;
+  onSuccess?: () => void;
+}
+
+export interface FailureDirective {
+  delayMs?: number;
+  stop?: boolean;
 }
 
 export class PollScheduler {
@@ -38,19 +44,24 @@ export class PollScheduler {
 
   public async tick(): Promise<void> {
     const clock = this.options.clock ?? { now: () => new Date() };
-    let delaySec = this.options.idleIntervalSec ?? 60;
+    let delayMs = (this.options.idleIntervalSec ?? 60) * 1000;
     try {
       const now = clock.now();
       // Gate on market hours: outside them nothing is fetched or evaluated.
       if (await this.options.calendar.isMarketOpen(now)) {
-        delaySec = this.options.pollIntervalSec;
+        delayMs = this.options.pollIntervalSec * 1000;
         await this.options.poll(now);
+        this.options.onSuccess?.();
       }
     } catch (error) {
-      this.options.onError?.(error);
+      const directive = await this.options.onError?.(error);
+      if (directive?.stop === true) {
+        this.running = false;
+      }
+      delayMs = directive?.delayMs ?? delayMs;
     }
     if (this.running) {
-      this.schedule(delaySec * 1000);
+      this.schedule(delayMs);
     }
   }
 
