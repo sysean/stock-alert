@@ -23,6 +23,8 @@ import {
   createDefaultNotifierRegistry,
   DiscordNotifier,
   dispatchNotification,
+  MacNotifier,
+  type MacExec,
   type SleepFn,
 } from '@stock-alert/notifiers';
 import { createMarketDataRouter, createSourceRegistry } from '@stock-alert/sources';
@@ -32,7 +34,7 @@ import { FailureMonitor } from './failure-monitor.js';
 import { Logger } from './logger.js';
 import { MarketCalendar, type TradeCalendarProvider } from './market-calendar.js';
 import { acquirePidfile, removePidfile } from './pidfile.js';
-import { runOnce, type MarketDataBatch } from './run-once.js';
+import { crossingTitle, runOnce, type MarketDataBatch } from './run-once.js';
 import { PollScheduler } from './scheduler.js';
 
 export interface DaemonOptions {
@@ -50,6 +52,9 @@ export interface DaemonOptions {
   isAlive?: (pid: number) => boolean;
   /** Set to false to drive polling manually through `tick()` (tests). */
   autoSchedule?: boolean;
+  /** macOS gets a native notification channel automatically. */
+  platform?: NodeJS.Platform;
+  macExec?: MacExec;
   /** Called after `POST /daemon/shutdown` has been answered. */
   onShutdownRequested?: () => void;
   reloadConfig?: () => Promise<DaemonConfig>;
@@ -66,7 +71,11 @@ function bad(message: string): ControlPlaneError {
   return new ControlPlaneError(400, message);
 }
 
-function buildNotifiers(config: DaemonConfig, consoleSink?: (line: string) => void): Notifier[] {
+function buildNotifiers(
+  config: DaemonConfig,
+  consoleSink?: (line: string) => void,
+  mac: { platform?: NodeJS.Platform; exec?: MacExec } = {},
+): Notifier[] {
   const registry = createDefaultNotifierRegistry({ consoleSink });
   const { secrets } = config;
   registry.register(
@@ -85,7 +94,11 @@ function buildNotifiers(config: DaemonConfig, consoleSink?: (line: string) => vo
         env: {},
       }),
   );
+  registry.register('mac', () => new MacNotifier({ platform: mac.platform, exec: mac.exec }));
   const entries = [...config.notifiers];
+  if ((mac.platform ?? process.platform) === 'darwin' && !entries.some((entry) => entry.id === 'mac')) {
+    entries.push({ id: 'mac' });
+  }
   const discordConfigured =
     secrets.discordWebhookUrl !== undefined || secrets.discordBotToken !== undefined;
   if (discordConfigured && !entries.some((entry) => entry.id === 'discord')) {
@@ -161,7 +174,7 @@ export class Daemon {
         (value): value is string => typeof value === 'string',
       ),
     });
-    this.notifiers = buildNotifiers(this.config, options.consoleSink);
+    this.notifiers = buildNotifiers(this.config, options.consoleSink, this.macOptions());
 
     const kv = new KvRepository(this.storage);
     this.symbols = options.symbols;
@@ -339,13 +352,17 @@ export class Daemon {
           return;
         }
         this.config = await this.options.reloadConfig();
-        this.notifiers = buildNotifiers(this.config, this.options.consoleSink);
+        this.notifiers = buildNotifiers(this.config, this.options.consoleSink, this.macOptions());
         this.logger.info('config reloaded (notifiers rebuilt; restart to change polling)');
       },
       onShutdown: () => {
         setImmediate(() => this.options.onShutdownRequested?.());
       },
     };
+  }
+
+  private macOptions(): { platform?: NodeJS.Platform; exec?: MacExec } {
+    return { platform: this.options.platform, exec: this.options.macExec };
   }
 
   private async sendTest(
@@ -357,15 +374,18 @@ export class Daemon {
   ): Promise<unknown> {
     const now = this.clock.now();
     const event = this.events.create({ code, kind: 'test', ts: now.toISOString() });
+    const cached = this.quotes.get(code);
+    const isChannelTest = code === 'test';
     const results = await dispatchNotification(
       {
-        title: 'Test notification',
-        body: 'stock-alert test message',
+        title: isChannelTest ? '测试通知' : `测试：${crossingTitle({ code, direction, level }, cached?.name)}`,
+        body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知，不是真实触发。现价 ${cached?.price ?? '未知'}`,
         severity: 'info',
         alertId,
         eventId: event.id,
         code,
-        price: 0,
+        ...(cached?.name === undefined ? {} : { name: cached.name }),
+        price: cached?.price ?? 0,
         level,
         direction,
         firedAt: now.toISOString(),

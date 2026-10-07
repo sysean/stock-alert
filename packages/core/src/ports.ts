@@ -44,6 +44,7 @@ export interface AlertNotification {
   alertId: string;
   eventId: string;
   code: string;
+  name?: string;
   price: number;
   level: number;
   direction: AlertDirection;

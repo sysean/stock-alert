@@ -27,6 +27,7 @@ afterEach(async () => {
 
 async function boot(): Promise<{ call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }> }> {
   daemon = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({ port: 1 }),
     dataDir: dir,
     marketData: source,
@@ -104,6 +105,7 @@ it('validates alert input with 400s and supports patch, delete and tests', async
 it('does not hit the market source when nothing is watched or the market is closed', async () => {
   let calls = 0;
   daemon = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({}),
     dataDir: dir,
     marketData: { getQuotes: async () => { calls += 1; return []; } },
@@ -158,6 +160,7 @@ it('verifies the stock exists and caches its name and last close when adding', a
 
 it('answers 502 when the stock cannot be verified because the source is failing', async () => {
   daemon = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({}),
     dataDir: dir,
     marketData: {
@@ -183,6 +186,7 @@ it('answers 502 when the stock cannot be verified because the source is failing'
 
 it('backfills names for watched stocks that have no cached quote on start', async () => {
   const seed = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({}),
     dataDir: dir,
     marketData: { getQuotes: async () => [{ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'Seed' }] },
@@ -206,6 +210,7 @@ it('backfills names for watched stocks that have no cached quote on start', asyn
 
   source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: '贵州茅台' });
   daemon = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({}),
     dataDir: dir,
     marketData: source,
@@ -224,6 +229,7 @@ it('backfills names for watched stocks that have no cached quote on start', asyn
 
 function withSymbols(symbols: DaemonOptions['symbols'], marketData: DaemonOptions['marketData'] = source) {
   daemon = createDaemon({
+    platform: 'linux',
     config: configSchema.parse({}),
     dataDir: dir,
     marketData,
@@ -299,4 +305,55 @@ it('falls back to the quote source when tushare is unavailable or returns nothin
     source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
   }
   daemon = undefined;
+});
+
+
+it('adds a macOS channel on darwin and puts the stock name in test notifications', async () => {
+  const shown: string[][] = [];
+  daemon = createDaemon({
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    consoleSink: (line) => lines.push(line),
+    platform: 'darwin',
+    macExec: async (_file, args) => void shown.push(args),
+    autoSchedule: false,
+    pid: 11,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const call = (path: string, init?: RequestInit) =>
+    fetch(`http://127.0.0.1:${daemon!.port}${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    });
+  expect(((await (await call('/channels')).json()) as Array<{ id: string }>).map((c) => c.id)).toEqual([
+    'console',
+    'mac',
+  ]);
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: '贵州茅台', prevClose: 1480 });
+  const created = (await (await call('/alerts', post({ code: '600519', level: 1500, direction: 'up' }))).json()) as { id: string };
+  expect((await call(`/alerts/${created.id}/test`, { method: 'POST' })).status).toBe(200);
+  expect(shown).toHaveLength(1);
+  expect(shown[0]?.join(' ')).toContain('贵州茅台');
+  expect(lines.join('\n')).toContain('贵州茅台');
+});
+
+it('does not add the macOS channel on other platforms', async () => {
+  daemon = createDaemon({
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    platform: 'linux',
+    autoSchedule: false,
+    pid: 12,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const res = await fetch(`http://127.0.0.1:${daemon.port}/channels`, { headers: { authorization: `Bearer ${token}` } });
+  expect(((await res.json()) as Array<{ id: string }>).map((c) => c.id)).toEqual(['console']);
 });

@@ -44,6 +44,17 @@ class StubHttp implements HttpClient {
   }
 }
 
+describe('DiscordNotifier stock name', () => {
+  it('adds the stock name as the first field when present', async () => {
+    const http = new StubHttp({ status: 204 });
+    const notifier = new DiscordNotifier({ webhookUrl, http });
+    await notifier.send({ ...notification, name: '贵州茅台' });
+    const embed = (http.requests[0]?.body as { embeds: Array<{ fields: unknown[] }> }).embeds[0];
+    expect(embed?.fields[0]).toEqual({ name: 'Name', value: '贵州茅台' });
+    expect(embed?.fields[1]).toEqual({ name: 'Code', value: '600519.SH' });
+  });
+});
+
 describe('DiscordNotifier webhook transport', () => {
   it('posts an embed with notification fields', async () => {
     const http = new StubHttp({ status: 204 });

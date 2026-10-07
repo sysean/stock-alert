@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { AlertRepository, DeliveriesRepository, EventRepository, openStorage, QuoteCacheRepository } from '@stock-alert/core/storage';
-import type { Alert, Notifier } from '@stock-alert/core';
+import type { Alert, AlertNotification, Notifier } from '@stock-alert/core';
 import { FakeSource } from '@stock-alert/sources';
 import { runOnce } from '../src/run-once.js';
 
@@ -132,6 +132,24 @@ it('batches distinct enabled alert codes in one market data request', async () =
     await runOnce({ ...deps, marketData }, new Date('2026-10-07T01:00:00.000Z'));
     expect(requested).toEqual([['600519.SH', '000001.SZ']]);
     void source;
+  } finally {
+    storage.close();
+  }
+});
+
+it('names the stock and the crossing in the fired notification', async () => {
+  const { deps, source, storage } = createDeps();
+  try {
+    const sent: AlertNotification[] = [];
+    deps.notifiers = [{ ...notifier, send: async (message) => (sent.push(message), { ok: true as const }) }];
+    source.setQuote({ ...quote(99, '2026-10-07T01:00:00.000Z'), name: '贵州茅台' });
+    await runOnce(deps, new Date('2026-10-07T01:00:00.000Z'));
+    source.setQuote({ ...quote(101, '2026-10-07T01:00:01.000Z'), name: '贵州茅台' });
+    await runOnce(deps, new Date('2026-10-07T01:00:01.000Z'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ name: '贵州茅台', code: '600519.SH', price: 101, level: 100 });
+    expect(sent[0]?.title).toBe('贵州茅台（600519.SH）向上穿越 100');
+    expect(sent[0]?.body).toBe('现价 101');
   } finally {
     storage.close();
   }

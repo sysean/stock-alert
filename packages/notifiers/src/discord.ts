@@ -63,6 +63,7 @@ function toEmbed(message: AlertNotification): DiscordEmbed {
     timestamp: message.firedAt,
     color: colorFor(message),
     fields: [
+      ...(message.name === undefined ? [] : [{ name: 'Name', value: message.name }]),
       { name: 'Code', value: message.code },
       { name: 'Price', value: String(message.price) },
       { name: 'Level', value: String(message.level) },

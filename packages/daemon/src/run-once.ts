@@ -45,6 +45,14 @@ export interface RunOnceResult {
   dispatchResults: DispatchResult[];
 }
 
+export function crossingTitle(
+  alert: Pick<Alert, 'code' | 'direction' | 'level'>,
+  name: string | undefined,
+): string {
+  const crossing = `${alert.direction === 'up' ? '向上穿越' : '向下穿越'} ${alert.level}`;
+  return name === undefined ? `${alert.code} ${crossing}` : `${name}（${alert.code}）${crossing}`;
+}
+
 function notificationFor(
   alert: Alert,
   event: AlertEvent,
@@ -52,12 +60,13 @@ function notificationFor(
   now: Date,
 ): AlertNotification {
   return {
-    title: `Alert ${alert.code}`,
-    body: `${alert.direction} crossing at ${quote.price}`,
+    title: crossingTitle(alert, quote.name),
+    body: `现价 ${quote.price}`,
     severity: 'alert',
     alertId: alert.id,
     eventId: event.id,
     code: alert.code,
+    ...(quote.name === undefined ? {} : { name: quote.name }),
     price: quote.price,
     level: alert.level,
     direction: alert.direction,

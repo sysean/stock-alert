@@ -9,6 +9,8 @@ export type {
   NotifierConfig,
   NotifierFactory,
 } from './registry.js';
+export { MacNotifier } from './mac.js';
+export type { MacExec, MacNotifierOptions } from './mac.js';
 export { DiscordNotifier } from './discord.js';
 export type {
   DiscordClock,
