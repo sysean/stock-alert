@@ -31,7 +31,11 @@ importers:
 
   packages/notifiers: {}
 
-  packages/sources: {}
+  packages/sources:
+    dependencies:
+      '@stock-alert/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
