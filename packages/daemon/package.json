@@ -2,5 +2,11 @@
   "name": "@stock-alert/daemon",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@stock-alert/core": "workspace:*",
+    "@stock-alert/notifiers": "workspace:*",
+    "@stock-alert/sources": "workspace:*",
+    "zod": "^4.6.5"
+  }
 }
