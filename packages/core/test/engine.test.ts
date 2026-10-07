@@ -115,3 +115,47 @@ it('repeats an every alert only after its cooldown while price stays on the cros
     new Date(now.getTime() + 900_000).toISOString(),
   );
 });
+
+it('rearms after an up alert moves beyond the configured reverse percentage', () => {
+  const rearmAlert = { ...alert, repeat: 'rearm' as const, rearmPct: 0.3 };
+  const first = evaluateAlert(
+    rearmAlert,
+    { name: 'armed', lastPrice: 99 },
+    quote(99),
+    quote(100),
+    now,
+  );
+
+  expect(first.fire).toBe(true);
+  expect(first.next.name).toBe('disarmed');
+
+  const atBoundary = evaluateAlert(
+    rearmAlert,
+    first.next,
+    quote(100),
+    quote(99.7),
+    new Date(now.getTime() + 1_000),
+  );
+  expect(atBoundary.fire).toBe(false);
+  expect(atBoundary.next.name).toBe('disarmed');
+
+  const rearmed = evaluateAlert(
+    rearmAlert,
+    atBoundary.next,
+    quote(99.7),
+    quote(99.69),
+    new Date(now.getTime() + 2_000),
+  );
+  expect(rearmed.fire).toBe(false);
+  expect(rearmed.next.name).toBe('armed');
+
+  const second = evaluateAlert(
+    rearmAlert,
+    rearmed.next,
+    quote(99.69),
+    quote(100),
+    new Date(now.getTime() + 3_000),
+  );
+  expect(second.fire).toBe(true);
+  expect(second.next.name).toBe('disarmed');
+});

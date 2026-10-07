@@ -18,7 +18,12 @@ function fired(alert: Alert, curr: Quote, now: Date): AlertEvaluation {
   return {
     fire: true,
     next: {
-      name: alert.repeat === 'once' ? 'expired' : 'fired',
+      name:
+        alert.repeat === 'once'
+          ? 'expired'
+          : alert.repeat === 'rearm'
+            ? 'disarmed'
+            : 'fired',
       lastPrice: curr.price,
       lastFiredAt: now.toISOString(),
     },
@@ -34,6 +39,27 @@ export function evaluateAlert(
 ): AlertEvaluation {
   if (state.name === 'expired') {
     return { fire: false, reason: 'expired', next: state };
+  }
+
+  if (alert.repeat === 'rearm' && state.name === 'disarmed') {
+    const rearmLevel =
+      alert.direction === 'up'
+        ? alert.level * (1 - alert.rearmPct / 100)
+        : alert.level * (1 + alert.rearmPct / 100);
+    const hasRearmed =
+      alert.direction === 'up'
+        ? curr.price < rearmLevel
+        : curr.price > rearmLevel;
+
+    return {
+      fire: false,
+      reason: hasRearmed ? 'rearmed' : 'disarmed',
+      next: {
+        ...state,
+        name: hasRearmed ? 'armed' : 'disarmed',
+        lastPrice: curr.price,
+      },
+    };
   }
 
   if (alert.repeat === 'every' && state.name === 'fired') {
