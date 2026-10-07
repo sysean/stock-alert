@@ -7,6 +7,13 @@
     "@stock-alert/core": "workspace:*",
     "@stock-alert/notifiers": "workspace:*",
     "@stock-alert/sources": "workspace:*",
+    "better-sqlite3": "^13.0.3",
     "zod": "^4.6.5"
+  },
+  "bin": {
+    "stockalertd": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsup"
   }
 }
