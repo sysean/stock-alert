@@ -1,9 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "paths": {
-      "@stock-alert/core": ["../core/src/ports.ts"]
-    }
-  },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

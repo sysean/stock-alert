@@ -1,3 +1,4 @@
+import { normalizeCode } from '@stock-alert/core';
 import type { MarketDataSource, Quote } from '@stock-alert/core';
 
 export interface HttpResponse {
@@ -18,15 +19,6 @@ const DEFAULT_BASE_URL = 'https://hq.sinajs.cn';
 const REFERER = 'https://finance.sina.com.cn';
 const MAX_CODES_PER_REQUEST = 50;
 
-const exchangeByPrefix: Record<string, string> = {
-  '0': 'SZ',
-  '3': 'SZ',
-  '4': 'BJ',
-  '6': 'SH',
-  '8': 'BJ',
-  '9': 'SH',
-};
-
 const defaultHttpClient: HttpClient = {
   async get(url, headers): Promise<HttpResponse> {
     const response = await fetch(url, { headers });
@@ -37,24 +29,8 @@ const defaultHttpClient: HttpClient = {
   },
 };
 
-function normalizeInternalCode(code: string): string {
-  const qualified = /^(\d{6})\.(SH|SZ|BJ)$/i.exec(code);
-  if (qualified !== null) {
-    return `${qualified[1]}.${qualified[2].toUpperCase()}`;
-  }
-
-  if (/^\d{6}$/.test(code)) {
-    const exchange = exchangeByPrefix[code[0]];
-    if (exchange !== undefined) {
-      return `${code}.${exchange}`;
-    }
-  }
-
-  throw new Error(`Invalid stock code: ${code}`);
-}
-
 export function toSinaCode(code: string): string {
-  const normalized = normalizeInternalCode(code);
+  const normalized = normalizeCode(code);
   const [number, exchange] = normalized.split('.');
   return `${exchange.toLowerCase()}${number}`;
 }
@@ -160,7 +136,7 @@ export class SinaSource implements MarketDataSource {
   }
 
   public async getQuote(code: string): Promise<Quote> {
-    const normalizedCode = normalizeInternalCode(code);
+    const normalizedCode = normalizeCode(code);
     const quotes = await this.getQuotes([normalizedCode]);
     const quote = quotes[0];
     if (quote === undefined) {
@@ -174,7 +150,7 @@ export class SinaSource implements MarketDataSource {
       return [];
     }
 
-    const normalizedCodes = codes.map(normalizeInternalCode);
+    const normalizedCodes = codes.map((code) => normalizeCode(code));
     const quotesByCode = new Map<string, Quote>();
 
     for (const codeChunk of chunks(normalizedCodes, MAX_CODES_PER_REQUEST)) {
