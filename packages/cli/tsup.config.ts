@@ -1,3 +1,4 @@
+import { cp } from 'node:fs/promises';
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
@@ -8,4 +9,7 @@ export default defineConfig({
   clean: true,
   // Workspace packages export raw .ts, so they are bundled in.
   noExternal: [/^@stock-alert\//],
+  async onSuccess() {
+    await cp('ui', 'dist/ui', { recursive: true });
+  },
 });

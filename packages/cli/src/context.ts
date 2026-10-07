@@ -4,6 +4,9 @@ export interface CliContext {
   stdout(text: string): void;
   stderr(text: string): void;
   isTTY?: boolean;
+  openUrl?(url: string): void;
+  /** Directory holding the built dashboard assets (index.html, app.js, ...). */
+  uiAssetsDir?: string;
   fetch: typeof fetch;
   isAlive(pid: number): boolean;
   kill(pid: number, signal: NodeJS.Signals): void;

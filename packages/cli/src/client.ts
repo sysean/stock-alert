@@ -35,6 +35,13 @@ function readToken(ctx: CliContext): string | undefined {
   }
 }
 
+export function daemonTarget(ctx: CliContext): { base: string; token: string } | undefined {
+  const token = readToken(ctx);
+  return token === undefined
+    ? undefined
+    : { base: `http://127.0.0.1:${configuredPort(ctx)}`, token };
+}
+
 export const UNREACHABLE_HINT = 'daemon is not running. Start it with: sa daemon start';
 
 export class ApiClient {

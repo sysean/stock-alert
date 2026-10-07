@@ -14,6 +14,16 @@ const ctx: CliContext = {
   stderr: (text) => void process.stderr.write(text),
   isTTY: process.stdout.isTTY === true,
   fetch,
+  uiAssetsDir: fileURLToPath(new URL('./ui/', import.meta.url)),
+  openUrl: (url) => {
+    const [command, args] =
+      process.platform === 'darwin'
+        ? ['open', [url]]
+        : process.platform === 'win32'
+          ? ['cmd', ['/c', 'start', '', url]]
+          : ['xdg-open', [url]];
+    spawn(command, args, { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
+  },
   isAlive: (pid) => {
     try {
       process.kill(pid, 0);

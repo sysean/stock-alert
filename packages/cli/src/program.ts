@@ -2,6 +2,7 @@ import { Command, CommanderError } from 'commander';
 import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { ApiClient } from './client.js';
 import { normalizeCode } from '@stock-alert/core';
+import { startUiServer } from './ui-server.js';
 import { collectRows, renderLs } from './ls.js';
 import { renderTable } from './table.js';
 import type { AlertRow } from './types.js';
@@ -15,7 +16,7 @@ function formatDuration(seconds: number): string {
   return h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
 }
 
-const AUTOSTART_COMMANDS = ['add', 'ls', 'watch'];
+const AUTOSTART_COMMANDS = ['add', 'ls', 'watch', 'ui'];
 const DIRECTIONS = ['up', 'down'];
 const REPEATS = ['once', 'rearm', 'every'];
 
@@ -337,6 +338,33 @@ export function buildProgram(ctx: CliContext): Command {
         );
       }
       ctx.stdout(`test message sent via ${id}\n`);
+    });
+
+  program
+    .command('ui')
+    .description('open the web dashboard')
+    .option('--port <port>', 'port to listen on', '19480')
+    .option('--no-open', 'do not open the browser')
+    .action(async (options: { port: string; open: boolean }) => {
+      if (ctx.uiAssetsDir === undefined) {
+        throw new CliError('dashboard assets are not available in this build');
+      }
+      const port = Number(options.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw usage('--port must be a valid port number');
+      }
+      const server = await startUiServer({ ctx, assetsDir: ctx.uiAssetsDir, port });
+      ctx.stdout(`dashboard running at ${server.url} (Ctrl-C to stop)\n`);
+      if (options.open) {
+        ctx.openUrl?.(server.url);
+      }
+      try {
+        while (!(ctx.stopped?.() ?? false)) {
+          await ctx.sleep(500);
+        }
+      } finally {
+        await server.close();
+      }
     });
 
   program
