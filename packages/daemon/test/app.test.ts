@@ -357,3 +357,23 @@ it('does not add the macOS channel on other platforms', async () => {
   const res = await fetch(`http://127.0.0.1:${daemon.port}/channels`, { headers: { authorization: `Bearer ${token}` } });
   expect(((await res.json()) as Array<{ id: string }>).map((c) => c.id)).toEqual(['console']);
 });
+
+it('looks up a symbol name for the add dialog without creating anything', async () => {
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME', prevClose: 1480 });
+  const call = await withSymbols({ search: async () => list });
+  const found = await call('/symbols/600519');
+  expect(found.status).toBe(200);
+  expect(await found.json()).toMatchObject({ code: '600519.SH', name: '贵州茅台', price: 1490 });
+  expect((await call('/symbols/688999')).status).toBe(404);
+  expect((await call('/symbols/abc')).status).toBe(400);
+  expect(await (await call('/alerts')).json()).toEqual([]);
+  expect(await (await call('/watchlist')).json()).toEqual([]);
+});
+
+it('symbol lookup falls back to the quote source when tushare is unavailable', async () => {
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
+  const call = await withSymbols({ search: async () => { throw new Error('no permission'); } });
+  expect(await (await call('/symbols/600519')).json()).toMatchObject({ name: 'SINA NAME' });
+  source.setQuotes([]);
+  expect((await call('/symbols/600519')).status).toBe(404);
+});

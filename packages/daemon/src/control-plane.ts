@@ -58,6 +58,7 @@ export interface ControlPlaneDeps {
   onCreateAlert?: (input: unknown) => unknown | Promise<unknown>;
   onUpdateAlert?: (id: string, patch: unknown) => unknown | Promise<unknown>;
   onDeleteAlert?: (id: string) => unknown | Promise<unknown>;
+  onLookupSymbol?: (code: string) => unknown | Promise<unknown>;
 }
 
 export interface EnsureApiTokenOptions {
@@ -173,6 +174,7 @@ type Route =
       value: string;
     }
   | { name: 'alert-test'; methods: readonly ['POST']; value: string }
+  | { name: 'symbol'; methods: readonly ['GET']; value: string }
   | { name: 'events'; methods: readonly ['GET'] }
   | { name: 'channels'; methods: readonly ['GET'] }
   | { name: 'channel-test'; methods: readonly ['POST']; value: string }
@@ -222,6 +224,11 @@ function routeFor(pathname: string): Route | undefined {
   const watchlistCode = singlePathValue(pathname, '/watchlist/');
   if (watchlistCode !== undefined) {
     return { name: 'watchlist-item', methods: ['DELETE'], value: watchlistCode };
+  }
+
+  const symbolCode = singlePathValue(pathname, '/symbols/');
+  if (symbolCode !== undefined) {
+    return { name: 'symbol', methods: ['GET'], value: symbolCode };
   }
 
   const alertTestMatch = /^\/alerts\/([^/]+)\/test$/.exec(pathname);
@@ -490,6 +497,12 @@ export class ControlPlaneServer {
         return;
       case 'alert-test':
         sendJson(response, 200, bodyOrOk(await this.callOptionalTest(this.deps.onAlertTest, route.value, body)));
+        return;
+      case 'symbol':
+        if (this.deps.onLookupSymbol === undefined) {
+          throw new HttpError(501, 'Not Implemented');
+        }
+        sendJson(response, 200, await this.deps.onLookupSymbol(route.value));
         return;
       case 'events': {
         const limit = this.eventLimit(url.searchParams.get('limit'));

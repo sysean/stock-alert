@@ -134,3 +134,10 @@ it('serves assets when the assets directory is given with a trailing slash', asy
   closers.push(server.close);
   expect(await (await fetch(`${server.url}/`)).text()).toContain('slash');
 });
+
+it('proxies symbol lookups for the add dialog', async () => {
+  const h = await harness();
+  h.routes.set('GET /symbols/600519', { body: { code: '600519.SH', name: '贵州茅台' } });
+  const server = await boot(h);
+  expect(await (await fetch(`${server.url}/api/symbols/600519`)).json()).toMatchObject({ name: '贵州茅台' });
+});

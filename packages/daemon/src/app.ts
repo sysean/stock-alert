@@ -327,6 +327,7 @@ export class Daemon {
       channels: () => this.notifiers.map((n) => ({ id: n.id, kind: n.kind })),
       onCreateAlert: (input) => this.createAlert(input),
       onUpdateAlert: (id, patch) => this.updateAlert(id, patch),
+      onLookupSymbol: (code) => this.lookupSymbol(code),
       onDeleteAlert: (id) => {
         if (!this.alerts.delete(id)) {
           throw new ControlPlaneError(404, `alert not found: ${id}`);
@@ -478,6 +479,36 @@ export class Daemon {
       throw bad(`stock not found: ${code}`);
     }
     return hit.name;
+  }
+
+  /** Name (and last price when available) for a code, used to confirm the stock before adding an alert. */
+  private async lookupSymbol(raw: string): Promise<Record<string, unknown>> {
+    const code = this.parseCode(raw);
+    let name: string | undefined;
+    try {
+      name = await this.lookupName(code);
+    } catch {
+      throw new ControlPlaneError(404, `stock not found: ${code}`);
+    }
+    let quote: Quote | undefined;
+    try {
+      quote = (await this.marketData.getQuotes([code])).find((candidate) => candidate.code === code);
+    } catch (error) {
+      if (name === undefined) {
+        if (error instanceof MarketDataError && error.reason === 'not-found') {
+          throw new ControlPlaneError(404, `stock not found: ${code}`);
+        }
+        throw new ControlPlaneError(502, `cannot look up ${code} right now`);
+      }
+    }
+    if (name === undefined && quote === undefined) {
+      throw new ControlPlaneError(404, `stock not found: ${code}`);
+    }
+    return {
+      code,
+      name: name ?? quote?.name ?? code,
+      ...(quote === undefined ? {} : { price: quote.price, prevClose: quote.prevClose }),
+    };
   }
 
   /** Fills in names for stocks that were added before a quote was ever cached. */

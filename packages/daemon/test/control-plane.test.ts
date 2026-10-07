@@ -308,3 +308,35 @@ it('serves live providers and maps ControlPlaneError to its status', async () =>
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('serves symbol lookups through onLookupSymbol and 501s without it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-symbol-'));
+  const storage = openStorage(':memory:');
+  const base: ControlPlaneDeps = {
+    status: { uptime: 0, pid: 1, pollIntervalSec: 30, marketOpen: false, counts: { watchlist: 0, alerts: 0 } },
+    quotes: [],
+    watchlist: new WatchlistRepository(storage),
+    alerts: [],
+    events: { listRecent: () => [] },
+    channels: [],
+  };
+  const withLookup = new ControlPlaneServer(
+    { ...base, onLookupSymbol: (code) => ({ code, name: '贵州茅台' }) },
+    { tokenFile: join(directory, 'a'), port: 0 },
+  );
+  const without = new ControlPlaneServer(base, { tokenFile: join(directory, 'b'), port: 0 });
+  openServers.push(withLookup, without);
+  try {
+    const port = await listen(withLookup);
+    expect(await httpRequest(port, '/symbols/600519', { token: withLookup.token })).toEqual({
+      status: 200,
+      body: { code: '600519', name: '贵州茅台' },
+    });
+    expect(await httpRequest(port, '/symbols/600519', { method: 'POST', token: withLookup.token })).toMatchObject({ status: 405 });
+    const port2 = await listen(without);
+    expect(await httpRequest(port2, '/symbols/600519', { token: without.token })).toMatchObject({ status: 501 });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
