@@ -3,6 +3,7 @@ export interface CliContext {
   env: Record<string, string | undefined>;
   stdout(text: string): void;
   stderr(text: string): void;
+  isTTY?: boolean;
   fetch: typeof fetch;
   isAlive(pid: number): boolean;
   kill(pid: number, signal: NodeJS.Signals): void;

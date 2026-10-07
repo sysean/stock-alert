@@ -2,6 +2,7 @@ import { Command, CommanderError } from 'commander';
 import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { ApiClient } from './client.js';
 import { normalizeCode } from '@stock-alert/core';
+import { collectRows, renderLs } from './ls.js';
 import { renderTable } from './table.js';
 import type { AlertRow } from './types.js';
 import { logPath, startDaemon, stopDaemon } from './daemon-control.js';
@@ -221,6 +222,19 @@ export function buildProgram(ctx: CliContext): Command {
           { color: false },
         ),
       );
+    });
+
+  program
+    .command('ls')
+    .description('list watched stocks with prices and alert levels')
+    .option('--json', 'machine-readable output')
+    .action(async (options: { json?: boolean }) => {
+      const rows = await collectRows(client);
+      if (options.json === true) {
+        ctx.stdout(`${JSON.stringify(rows)}\n`);
+        return;
+      }
+      ctx.stdout(renderLs(rows, ctx.isTTY === true && ctx.env.NO_COLOR === undefined));
     });
 
   program

@@ -12,6 +12,7 @@ const ctx: CliContext = {
   env: process.env,
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
+  isTTY: process.stdout.isTTY === true,
   fetch,
   isAlive: (pid) => {
     try {
