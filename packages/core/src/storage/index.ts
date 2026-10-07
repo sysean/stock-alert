@@ -72,3 +72,9 @@ export const newStorage = openStorage;
 
 export { AlertRepository } from './alerts.js';
 export type { StoredAlertState } from './alerts.js';
+export { DeliveriesRepository } from './deliveries.js';
+export type { Delivery, DeliveryStatus } from './deliveries.js';
+export { EventRepository } from './events.js';
+export type { AlertEvent, AlertEventInput, AlertEventKind } from './events.js';
+export { QuoteCacheRepository } from './quotes.js';
+export type { QuoteSnapshot } from './quotes.js';
