@@ -26,13 +26,19 @@ interface DiscordEmbed {
 
 const defaultEnvironment = (): Record<string, string | undefined> => process.env;
 
+const DISCORD_HOSTS = ['discord.com', 'discordapp.com'];
+
 function validateWebhookUrl(url: string | undefined): string | undefined {
   if (url === undefined || url.trim() === '') {
     return 'missing webhook url';
   }
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'discord.com') {
+    const host = parsed.hostname.toLowerCase();
+    const knownHost = DISCORD_HOSTS.some(
+      (candidate) => host === candidate || host.endsWith(`.${candidate}`),
+    );
+    if (parsed.protocol !== 'https:' || !knownHost || !parsed.pathname.includes('/api/webhooks/')) {
       return 'invalid webhook url';
     }
   } catch {

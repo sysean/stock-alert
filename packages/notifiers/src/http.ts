@@ -10,6 +10,8 @@ export interface HttpClient {
   ): Promise<HttpResponse>;
 }
 
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 export const defaultHttpClient: HttpClient = {
   async post(url, body, headers): Promise<HttpResponse> {
     const response = await fetch(url, {
@@ -19,6 +21,7 @@ export const defaultHttpClient: HttpClient = {
         ...headers,
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     return { status: response.status };
   },
