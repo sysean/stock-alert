@@ -4,3 +4,9 @@ export type {
   DaemonConfig,
   LoadConfigOptions,
 } from './config.js';
+export { MarketCalendar } from './market-calendar.js';
+export type {
+  MarketCalendarClock,
+  MarketCalendarOptions,
+  TradeCalendarProvider,
+} from './market-calendar.js';
