@@ -16,7 +16,7 @@ export type {
   RunOnceDependencies,
   RunOnceResult,
 } from './run-once.js';
-export { ControlPlaneServer, ensureApiToken } from './control-plane.js';
+export { ControlPlaneError, ControlPlaneServer, ensureApiToken } from './control-plane.js';
 export type {
   ControlPlaneDeps,
   ControlPlaneEvents,

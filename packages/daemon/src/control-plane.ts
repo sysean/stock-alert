@@ -38,13 +38,19 @@ export interface ControlPlaneEvents {
   listRecent(limit: number): unknown[] | Promise<unknown[]>;
 }
 
+export type Provider<T> = T | (() => T | Promise<T>);
+
+async function resolveProvider<T>(provider: Provider<T>): Promise<T> {
+  return typeof provider === 'function' ? (provider as () => T | Promise<T>)() : provider;
+}
+
 export interface ControlPlaneDeps {
-  status: ControlPlaneStatus;
-  quotes: unknown[];
+  status: Provider<ControlPlaneStatus>;
+  quotes: Provider<unknown[]>;
   watchlist: WatchlistStore;
-  alerts: unknown[];
+  alerts: Provider<unknown[]>;
   events: ControlPlaneEvents;
-  channels: unknown[];
+  channels: Provider<unknown[]>;
   onReload?: () => void | Promise<void>;
   onShutdown?: () => void | Promise<void>;
   onAlertTest?: (id: string, body?: unknown) => unknown | Promise<unknown>;
@@ -129,6 +135,16 @@ function constantTimeTokenMatch(actual: string, expected: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export class ControlPlaneError extends Error {
+  public readonly status: number;
+
+  public constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ControlPlaneError';
+    this.status = status;
+  }
 }
 
 class HttpError extends Error {
@@ -402,6 +418,10 @@ export class ControlPlaneServer {
         sendJson(response, error.status, error.body);
         return;
       }
+      if (error instanceof ControlPlaneError) {
+        sendJson(response, error.status, { error: error.message });
+        return;
+      }
       sendJson(response, 500, { error: 'Internal Server Error' });
     }
   }
@@ -431,10 +451,10 @@ export class ControlPlaneServer {
         sendJson(response, 200, { ok: true });
         return;
       case 'status':
-        sendJson(response, 200, this.deps.status);
+        sendJson(response, 200, await resolveProvider(this.deps.status));
         return;
       case 'quotes':
-        sendJson(response, 200, this.deps.quotes);
+        sendJson(response, 200, await resolveProvider(this.deps.quotes));
         return;
       case 'watchlist':
         if (method === 'GET') {
@@ -448,7 +468,7 @@ export class ControlPlaneServer {
         return;
       case 'alerts':
         if (method === 'GET') {
-          sendJson(response, 200, this.deps.alerts);
+          sendJson(response, 200, await resolveProvider(this.deps.alerts));
           return;
         }
         sendJson(response, 200, await this.callAlertMutation(this.deps.onCreateAlert, body));
@@ -477,7 +497,7 @@ export class ControlPlaneServer {
         return;
       }
       case 'channels':
-        sendJson(response, 200, this.deps.channels);
+        sendJson(response, 200, await resolveProvider(this.deps.channels));
         return;
       case 'channel-test':
         sendJson(

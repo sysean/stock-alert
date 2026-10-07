@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { openStorage, WatchlistRepository } from '@stock-alert/core/storage';
 import {
   ControlPlaneServer,
+  ControlPlaneError,
   ensureApiToken,
   type ControlPlaneDeps,
 } from '../src/control-plane.js';
@@ -251,6 +252,56 @@ it('serves the control plane with bearer auth and injected dependencies', async 
     expect(await httpRequest(port, '/health', { method: 'POST', token })).toEqual({
       status: 405,
       body: { error: 'Method Not Allowed' },
+    });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('serves live providers and maps ControlPlaneError to its status', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-live-'));
+  const storage = openStorage(':memory:');
+  let alerts: unknown[] = [];
+  const deps: ControlPlaneDeps = {
+    status: () => ({
+      uptime: alerts.length,
+      pid: 1,
+      pollIntervalSec: 30,
+      marketOpen: false,
+      counts: { watchlist: 0, alerts: alerts.length },
+    }),
+    quotes: async () => [{ code: 'x' }],
+    watchlist: new WatchlistRepository(storage),
+    alerts: () => alerts,
+    events: { listRecent: () => [] },
+    channels: () => [{ id: 'console' }],
+    onCreateAlert: () => {
+      throw new ControlPlaneError(400, 'level must be positive');
+    },
+  };
+  const server = new ControlPlaneServer(deps, { tokenFile: join(directory, 't'), port: 0 });
+  openServers.push(server);
+  try {
+    const port = await listen(server);
+    const token = server.token;
+    expect(await httpRequest(port, '/alerts', { token })).toEqual({ status: 200, body: [] });
+    alerts = [{ id: 'a' }];
+    expect(await httpRequest(port, '/alerts', { token })).toEqual({
+      status: 200,
+      body: [{ id: 'a' }],
+    });
+    expect(await httpRequest(port, '/status', { token })).toMatchObject({
+      status: 200,
+      body: { counts: { alerts: 1 } },
+    });
+    expect(await httpRequest(port, '/quotes', { token })).toEqual({
+      status: 200,
+      body: [{ code: 'x' }],
+    });
+    expect(await httpRequest(port, '/alerts', { method: 'POST', token, body: {} })).toEqual({
+      status: 400,
+      body: { error: 'level must be positive' },
     });
   } finally {
     storage.close();
