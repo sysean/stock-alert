@@ -78,3 +78,4 @@ export { EventRepository } from './events.js';
 export type { AlertEvent, AlertEventInput, AlertEventKind } from './events.js';
 export { QuoteCacheRepository } from './quotes.js';
 export type { QuoteSnapshot } from './quotes.js';
+export { KvRepository } from './kv.js';
