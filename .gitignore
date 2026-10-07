@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets & local state
+.env
+.env.local
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+logs/
+*.log
+
+# macOS
+.DS_Store
