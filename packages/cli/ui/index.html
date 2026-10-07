@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>stock-alert</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314202B'/%3E%3Cpath d='M6 22h20' stroke='%23778' stroke-width='2'/%3E%3Cpath d='M18 5v22' stroke='%23F2B544' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <h1 class="brand">stock-alert</h1>
+    <div class="vitals" aria-live="polite">
+      <span class="vital" id="v-daemon"><span class="dot" id="v-dot"></span><span id="v-daemon-text">连接中</span></span>
+      <span class="vital" id="v-market"></span>
+      <span class="vital" id="v-poll"></span>
+    </div>
+    <button class="btn primary" id="open-add" type="button">添加提醒</button>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden></div>
+
+  <nav class="tabs" role="tablist" aria-label="页面">
+    <button role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">盯盘</button>
+    <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">提醒</button>
+    <button role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" tabindex="-1">事件</button>
+    <button role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false" tabindex="-1">渠道</button>
+  </nav>
+
+  <main>
+    <section id="panel-board" role="tabpanel" aria-labelledby="tab-board"></section>
+    <section id="panel-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden></section>
+    <section id="panel-events" role="tabpanel" aria-labelledby="tab-events" hidden></section>
+    <section id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" hidden></section>
+  </main>
+
+  <p class="toast" id="toast" role="status" aria-live="polite"></p>
+
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form method="dialog" id="add-form" novalidate>
+      <h2 id="add-title">添加提醒</h2>
+      <label class="field">
+        <span>股票代码</span>
+        <input name="code" required inputmode="numeric" autocomplete="off" placeholder="600519 或 600519.SH">
+      </label>
+      <label class="field">
+        <span>提醒价位</span>
+        <input name="level" required type="number" step="any" min="0" inputmode="decimal" placeholder="1500">
+      </label>
+      <fieldset class="field">
+        <legend>穿越方向</legend>
+        <div class="segmented">
+          <label><input type="radio" name="direction" value="up" checked><span>向上穿越 ↑</span></label>
+          <label><input type="radio" name="direction" value="down"><span>向下穿越 ↓</span></label>
+        </div>
+      </fieldset>
+      <label class="field">
+        <span>触发后</span>
+        <select name="repeat">
+          <option value="once">只提醒一次</option>
+          <option value="rearm">价格回落后再次提醒</option>
+          <option value="every">每次穿越都提醒</option>
+        </select>
+      </label>
+      <fieldset class="field" id="add-channels" hidden>
+        <legend>通知渠道（不选则全部）</legend>
+        <div class="checks" id="add-channel-list"></div>
+      </fieldset>
+      <label class="field">
+        <span>备注</span>
+        <input name="note" autocomplete="off" placeholder="例如：突破前高">
+      </label>
+      <p class="form-error" id="add-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="btn" type="button" id="add-cancel">取消</button>
+        <button class="btn primary" type="submit">添加提醒</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -125,3 +125,12 @@ it('sa ui starts the server, opens the browser and stops when asked', async () =
   expect(await run(['ui', '--port', '0', '--no-open'], h.ctx)).toBe(0);
   expect(opened).toHaveLength(0);
 });
+
+it('serves assets when the assets directory is given with a trailing slash', async () => {
+  const h = await harness();
+  const assets = await mkdtemp(join(tmpdir(), 'stock-alert-ui-'));
+  await writeFile(join(assets, 'index.html'), '<h1>slash</h1>');
+  const server = await startUiServer({ ctx: h.ctx, assetsDir: `${assets}/`, port: 0 });
+  closers.push(server.close);
+  expect(await (await fetch(`${server.url}/`)).text()).toContain('slash');
+});

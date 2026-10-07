@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { daemonTarget } from './client.js';
 import type { CliContext } from './context.js';
 
@@ -47,7 +47,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
 }
 
 export function startUiServer(options: UiServerOptions): Promise<UiServer> {
-  const { ctx, assetsDir } = options;
+  const { ctx } = options;
+  const assetsDir = resolve(options.assetsDir);
   const host = options.host ?? '127.0.0.1';
   let allowedHosts: string[] = [];
 
@@ -91,7 +92,7 @@ export function startUiServer(options: UiServerOptions): Promise<UiServer> {
     const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
     const full = normalize(join(assetsDir, relative));
     const type = CONTENT_TYPES[extname(full)];
-    if (!full.startsWith(normalize(assetsDir) + sep) || type === undefined) {
+    if (!full.startsWith(assetsDir + sep) || type === undefined) {
       send(response, 404, 'Not Found', 'text/plain');
       return;
     }
