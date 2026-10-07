@@ -258,6 +258,88 @@ export function buildProgram(ctx: CliContext): Command {
     });
 
   program
+    .command('watch')
+    .description('live-refreshing view of ls')
+    .option('--interval <sec>', 'refresh interval in seconds', '3')
+    .action(async (options: { interval: string }) => {
+      const seconds = parsePositive(options.interval, '--interval');
+      const color = ctx.isTTY === true && ctx.env.NO_COLOR === undefined;
+      do {
+        const frame = renderLs(await collectRows(client), color);
+        ctx.stdout(ctx.isTTY === true ? `\u001b[2J\u001b[H${frame}` : frame);
+        await ctx.sleep(seconds * 1000);
+      } while (!(ctx.stopped?.() ?? false));
+    });
+
+  program
+    .command('events')
+    .description('show recent alert history')
+    .option('--limit <n>', 'number of events', '20')
+    .option('--json', 'machine-readable output')
+    .action(async (options: { limit: string; json?: boolean }) => {
+      const limit = parsePositive(options.limit, '--limit');
+      const events = await client.request<
+        Array<{
+          code: string;
+          kind: string;
+          price?: number;
+          level?: number;
+          direction?: string;
+          ts: string;
+          message?: string;
+        }>
+      >('GET', `/events?limit=${limit}`);
+      if (options.json === true) {
+        ctx.stdout(`${JSON.stringify(events)}\n`);
+        return;
+      }
+      ctx.stdout(
+        renderTable(
+          ['time', 'kind', 'code', 'price', 'level', 'dir', 'message'],
+          events.map((event) => [
+            event.ts,
+            event.kind,
+            event.code,
+            event.price === undefined ? '-' : String(event.price),
+            event.level === undefined ? '-' : String(event.level),
+            event.direction ?? '-',
+            event.message ?? '',
+          ]),
+          { color: false },
+        ),
+      );
+    });
+
+  const channels = program
+    .command('channels')
+    .description('list notification channels')
+    .option('--json', 'machine-readable output')
+    .action(async (options: { json?: boolean }) => {
+      const list = await client.request<Array<{ id: string; kind: string }>>('GET', '/channels');
+      ctx.stdout(
+        options.json === true
+          ? `${JSON.stringify(list)}\n`
+          : renderTable(['id', 'kind'], list.map((c) => [c.id, c.kind]), { color: false }),
+      );
+    });
+  channels
+    .command('test')
+    .description('send a test message through a channel')
+    .argument('<id>', 'channel id')
+    .action(async (id: string) => {
+      const { results } = await client.request<{
+        results: Array<{ channel: string; status: string; error?: string }>;
+      }>('POST', `/channels/${encodeURIComponent(id)}/test`);
+      const failed = results.filter((result) => result.status !== 'sent');
+      if (failed.length > 0) {
+        throw new CliError(
+          failed.map((result) => `${result.channel}: ${result.error ?? result.status}`).join('\n'),
+        );
+      }
+      ctx.stdout(`test message sent via ${id}\n`);
+    });
+
+  program
     .command('rm')
     .description('remove a stock (all its alerts) or one alert level')
     .argument('<code>', 'stock code')

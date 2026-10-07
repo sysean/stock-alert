@@ -7,7 +7,7 @@ import { loadConfig } from './config.js';
 import { registerShutdown } from './shutdown.js';
 
 async function main(): Promise<void> {
-  const home = process.env.HOME ?? homedir();
+  const home = process.env.HOME || homedir();
   const dataDir = join(home, '.stock-alert');
   const envFile = join(dataDir, '.env');
   if (existsSync(envFile)) {

@@ -8,7 +8,7 @@ import { run } from './program.js';
 import type { CliContext } from './context.js';
 
 const ctx: CliContext = {
-  home: process.env.HOME ?? homedir(),
+  home: process.env.HOME || homedir(),
   env: process.env,
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
@@ -24,7 +24,7 @@ const ctx: CliContext = {
   },
   kill: (pid, signal) => process.kill(pid, signal),
   spawnDaemon: () => {
-    const logs = join(process.env.HOME ?? homedir(), '.stock-alert', 'logs');
+    const logs = join(process.env.HOME || homedir(), '.stock-alert', 'logs');
     mkdirSync(logs, { recursive: true });
     const out = openSync(join(logs, 'daemon.out'), 'a');
     const bin =

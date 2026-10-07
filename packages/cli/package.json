@@ -6,5 +6,12 @@
   "dependencies": {
     "@stock-alert/core": "workspace:*",
     "commander": "^15.0.0"
+  },
+  "bin": {
+    "stockalert": "./dist/main.js",
+    "sa": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsup"
   }
 }
