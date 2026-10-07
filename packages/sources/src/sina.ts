@@ -1,4 +1,4 @@
-import { normalizeCode } from '@stock-alert/core';
+import { MarketDataError, normalizeCode } from '@stock-alert/core';
 import type { MarketDataSource, Quote } from '@stock-alert/core';
 import {
   defaultHttpClient,
@@ -128,7 +128,10 @@ export class SinaSource implements MarketDataSource {
     const quotes = await this.getQuotes([normalizedCode]);
     const quote = quotes[0];
     if (quote === undefined) {
-      throw new Error(`No Sina quote returned for ${normalizedCode}`);
+      throw new MarketDataError(`No Sina quote returned for ${normalizedCode}`, {
+        retryable: false,
+        reason: 'not-found',
+      });
     }
     return quote;
   }

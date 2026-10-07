@@ -37,3 +37,11 @@ it('allows tests to feed and replace quotes', async () => {
   );
   expect(await source.getQuote('600519.SH')).toEqual(quote('600519.SH', 1501));
 });
+
+it('reports a missing quote as a non-retryable not-found error', async () => {
+  await expect(new FakeSource().getQuote('600519.SH')).rejects.toMatchObject({
+    name: 'MarketDataError',
+    reason: 'not-found',
+    retryable: false,
+  });
+});

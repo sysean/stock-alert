@@ -183,6 +183,10 @@ describe('SinaSource', () => {
     await expect(source.getQuote('000001.SZ')).rejects.toThrow(
       'No Sina quote returned for 000001.SZ',
     );
+    await expect(source.getQuote('000001.SZ')).rejects.toMatchObject({
+      reason: 'not-found',
+      retryable: false,
+    });
   });
 
   it('splits 51 codes into requests of 50 and 1', async () => {

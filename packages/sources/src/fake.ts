@@ -1,4 +1,4 @@
-import type { MarketDataSource, Quote } from '@stock-alert/core';
+import { MarketDataError, type MarketDataSource, type Quote } from '@stock-alert/core';
 
 export class FakeSource implements MarketDataSource {
   public readonly id = 'fake';
@@ -23,7 +23,10 @@ export class FakeSource implements MarketDataSource {
   public async getQuote(code: string): Promise<Quote> {
     const quote = this.quotes.get(code);
     if (quote === undefined) {
-      throw new Error(`No fake quote configured for ${code}`);
+      throw new MarketDataError(`No fake quote configured for ${code}`, {
+        retryable: false,
+        reason: 'not-found',
+      });
     }
 
     return { ...quote };

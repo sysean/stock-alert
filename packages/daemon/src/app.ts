@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  MarketDataError,
   normalizeCode,
   type Alert,
   type AlertNotification,
@@ -132,6 +133,8 @@ export class Daemon {
 
   private stopping?: Promise<void>;
 
+  public backfillDone: Promise<void> = Promise.resolve();
+
   public constructor(options: DaemonOptions) {
     this.options = options;
     this.config = options.config;
@@ -228,6 +231,7 @@ export class Daemon {
       throw error;
     }
     this.logger.info('daemon started', { pid: this.pid, port: this.port });
+    this.backfillDone = this.backfill();
     if (this.options.autoSchedule !== false) {
       this.scheduler.start();
     }
@@ -236,6 +240,7 @@ export class Daemon {
   public stop(): Promise<void> {
     this.stopping ??= (async () => {
       await this.scheduler.stop();
+      await this.backfillDone;
       await this.controlPlane?.close();
       this.storage.close();
       removePidfile(join(this.options.dataDir, 'daemon.pid'), this.pid);
@@ -361,7 +366,7 @@ export class Daemon {
     return { results };
   }
 
-  private createAlert(input: unknown): Alert {
+  private async createAlert(input: unknown): Promise<Alert> {
     if (!isRecord(input)) {
       throw bad('request body must be an object');
     }
@@ -378,9 +383,51 @@ export class Daemon {
       enabled: input.enabled === false ? false : true,
       createdAt: this.clock.now().toISOString(),
     };
+    await this.verifyStock(alert.code);
     this.alerts.create(alert);
     this.watchlist.add({ code: alert.code, addedAt: alert.createdAt });
     return alert;
+  }
+
+  /** Rejects unknown codes and caches the name and last close so the UI can show them even when the market is closed. */
+  private async verifyStock(code: string): Promise<void> {
+    let quotes;
+    try {
+      quotes = await this.marketData.getQuotes([code]);
+    } catch (error) {
+      if (error instanceof MarketDataError && error.reason === 'not-found') {
+        throw bad(`stock not found: ${code}`);
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ControlPlaneError(502, `cannot verify ${code} right now: ${message}`);
+    }
+    const quote = quotes.find((candidate) => candidate.code === code);
+    if (quote === undefined) {
+      throw bad(`stock not found: ${code}`);
+    }
+    this.quotes.upsert(quote, this.clock.now().toISOString());
+  }
+
+  /** Fills in names for stocks that were added before a quote was ever cached. */
+  private async backfill(): Promise<void> {
+    const cached = new Set(this.quotes.list().map((quote) => quote.code));
+    const codes = new Set([
+      ...this.watchlist.list().map((entry) => entry.code),
+      ...this.alerts.list().map((alert) => alert.code),
+    ]);
+    for (const code of codes) {
+      if (cached.has(code)) {
+        continue;
+      }
+      try {
+        await this.verifyStock(code);
+      } catch (error) {
+        this.logger.warn('quote backfill failed', {
+          code,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
 
   private updateAlert(id: string, patch: unknown): Alert {
