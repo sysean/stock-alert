@@ -20,3 +20,11 @@ export type {
   TushareSourceOptions,
 } from './tushare.js';
 export type { HttpClient as SharedHttpClient, HttpResponse as SharedHttpResponse } from './http.js';
+export { createMarketDataRouter, createSourceRegistry } from './registry.js';
+export type {
+  MarketDataRouter,
+  SourceRegistry,
+  SourceRegistryOptions,
+} from './registry.js';
+export { RtMinSource } from './rt-min.js';
+export type { RtMinSourceOptions } from './rt-min.js';
