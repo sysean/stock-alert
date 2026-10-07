@@ -20,16 +20,17 @@ export interface RtMinSourceOptions {
 
 const DEFAULT_BASE_URL = 'https://api.tushare.pro';
 
-/* rt_min is a secondary opt-in adapter. It assumes ts_code, trade_time,
- * price, and pre_close fields, matching the daily quote shape closely enough
- * for a fallback quote. */
+/* rt_min is a secondary opt-in adapter. Field names match the live API response
+ * (verified against api.tushare.pro on 2026-10-07): ts_code, freq, time, open,
+ * close, high, low, vol, amount — there is no `price` or `pre_close` column,
+ * and `time` comes back as `YYYY-MM-DD HH:MM:SS`. */
 function rowToRecord(fields: string[], row: unknown[]): Record<string, unknown> {
   return Object.fromEntries(fields.map((field, index) => [field, row[index]]));
 }
 
 function formatTradeTime(value: unknown, code: string): string {
   const time = String(value ?? '');
-  const match = /^(\d{4})(\d{2})(\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(time);
+  const match = /^(\d{4})-?(\d{2})-?(\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(time);
   if (match === null) {
     throw new Error(`Invalid rt_min trade time for ${code}`);
   }
@@ -109,7 +110,7 @@ export class RtMinSource implements MarketDataSource {
         api_name: 'rt_min',
         token: this.token,
         params: { ts_code: normalizedCodes.join(',') },
-        fields: 'ts_code,trade_time,price,pre_close',
+        fields: 'ts_code,time,close',
       },
       { 'content-type': 'application/json' },
     );
@@ -134,9 +135,8 @@ export class RtMinSource implements MarketDataSource {
       const normalizedCode = normalizeCode(String(row.ts_code));
       quotes.set(normalizedCode, {
         code: normalizedCode,
-        price: Number(row.price),
-        prevClose: Number(row.pre_close),
-        ts: formatTradeTime(row.trade_time, normalizedCode),
+        price: Number(row.close),
+        ts: formatTradeTime(row.time, normalizedCode),
         source: this.id,
       });
     }

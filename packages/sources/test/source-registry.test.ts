@@ -46,8 +46,8 @@ const rtMinResponse: TushareResponse = {
   code: 0,
   msg: '成功',
   data: {
-    fields: ['ts_code', 'trade_time', 'price', 'pre_close'],
-    items: [['600519.SH', '20261007 15:00:00', 1501, 1490]],
+    fields: ['ts_code', 'freq', 'time', 'close'],
+    items: [['600519.SH', '1MIN', '2026-10-07 15:00:00', 1501]],
   },
 };
 
