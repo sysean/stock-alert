@@ -1,6 +1,9 @@
 import { Command, CommanderError } from 'commander';
 import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { ApiClient } from './client.js';
+import { normalizeCode } from '@stock-alert/core';
+import { renderTable } from './table.js';
+import type { AlertRow } from './types.js';
 import { logPath, startDaemon, stopDaemon } from './daemon-control.js';
 import { CliError, EXIT_USAGE, type CliContext } from './context.js';
 
@@ -9,6 +12,29 @@ function formatDuration(seconds: number): string {
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
   return h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
+}
+
+const DIRECTIONS = ['up', 'down'];
+const REPEATS = ['once', 'rearm', 'every'];
+
+function usage(message: string): CliError {
+  return new CliError(message, EXIT_USAGE);
+}
+
+function parsePositive(raw: string, name: string): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw usage(`${name} must be a positive number`);
+  }
+  return value;
+}
+
+function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
+function describe(alert: AlertRow): string {
+  return `${alert.code} ${alert.direction === 'up' ? '↑' : '↓'} ${alert.level} (${alert.repeat})`;
 }
 
 export function buildProgram(ctx: CliContext): Command {
@@ -114,7 +140,124 @@ export function buildProgram(ctx: CliContext): Command {
       }
     });
 
+  program
+    .command('add')
+    .description('add a price alert')
+    .argument('<code>', 'stock code, e.g. 600519 or 600519.SH')
+    .requiredOption('--at <price>', 'price level')
+    .requiredOption('--direction <dir>', 'up or down')
+    .option('--repeat <mode>', 'once | rearm | every', 'once')
+    .option('--rearm <pct>', 'rearm threshold in percent (rearm mode)')
+    .option('--cooldown <sec>', 'cooldown in seconds (every mode)')
+    .option('--channel <id...>', 'notification channel ids')
+    .option('--note <text>', 'free-form note')
+    .option('--json', 'machine-readable output')
+    .action(
+      async (
+        code: string,
+        options: {
+          at: string;
+          direction: string;
+          repeat: string;
+          rearm?: string;
+          cooldown?: string;
+          channel?: string[];
+          note?: string;
+          json?: boolean;
+        },
+      ) => {
+        const level = parsePositive(options.at, '--at');
+        if (!DIRECTIONS.includes(options.direction)) {
+          throw usage(`--direction must be one of: ${DIRECTIONS.join(', ')}`);
+        }
+        if (!REPEATS.includes(options.repeat)) {
+          throw usage(`--repeat must be one of: ${REPEATS.join(', ')}`);
+        }
+        const alert = await client.request<AlertRow>('POST', '/alerts', {
+          code,
+          level,
+          direction: options.direction,
+          repeat: options.repeat,
+          ...(options.rearm === undefined ? {} : { rearmPct: Number(options.rearm) }),
+          ...(options.cooldown === undefined ? {} : { cooldownSec: Number(options.cooldown) }),
+          ...(options.channel === undefined ? {} : { notifiers: options.channel }),
+          ...(options.note === undefined ? {} : { note: options.note }),
+        });
+        ctx.stdout(
+          options.json === true
+            ? `${JSON.stringify(alert)}\n`
+            : `added ${shortId(alert.id)}  ${describe(alert)}\n`,
+        );
+      },
+    );
+
+  program
+    .command('alerts')
+    .description('list alert rules and their state')
+    .option('--code <code>', 'only this stock')
+    .option('--json', 'machine-readable output')
+    .action(async (options: { code?: string; json?: boolean }) => {
+      const wanted = options.code === undefined ? undefined : normalizeCodeOrUsage(options.code);
+      const alerts = (await client.request<AlertRow[]>('GET', '/alerts')).filter(
+        (alert) => wanted === undefined || alert.code === wanted,
+      );
+      if (options.json === true) {
+        ctx.stdout(`${JSON.stringify(alerts)}\n`);
+        return;
+      }
+      ctx.stdout(
+        renderTable(
+          ['id', 'code', 'level', 'dir', 'repeat', 'state', 'enabled', 'note'],
+          alerts.map((alert) => [
+            shortId(alert.id),
+            alert.code,
+            String(alert.level),
+            alert.direction,
+            alert.repeat,
+            alert.state ?? '-',
+            alert.enabled ? 'yes' : 'no',
+            alert.note ?? '',
+          ]),
+          { color: false },
+        ),
+      );
+    });
+
+  program
+    .command('rm')
+    .description('remove a stock (all its alerts) or one alert level')
+    .argument('<code>', 'stock code')
+    .option('--at <price>', 'only the alert at this level')
+    .action(async (rawCode: string, options: { at?: string }) => {
+      const code = normalizeCodeOrUsage(rawCode);
+      const level = options.at === undefined ? undefined : parsePositive(options.at, '--at');
+      const matching = (await client.request<AlertRow[]>('GET', '/alerts')).filter(
+        (alert) => alert.code === code && (level === undefined || alert.level === level),
+      );
+      for (const alert of matching) {
+        await client.request('DELETE', `/alerts/${encodeURIComponent(alert.id)}`);
+      }
+      let removedStock = false;
+      if (level === undefined) {
+        removedStock = (
+          await client.request<{ ok: boolean }>('DELETE', `/watchlist/${encodeURIComponent(code)}`)
+        ).ok;
+      }
+      if (matching.length === 0 && !removedStock) {
+        throw new CliError(`nothing to remove for ${code}`);
+      }
+      ctx.stdout(`removed ${matching.length} alert(s) for ${code}\n`);
+    });
+
   return program;
+}
+
+function normalizeCodeOrUsage(raw: string): string {
+  try {
+    return normalizeCode(raw);
+  } catch (error) {
+    throw usage(error instanceof Error ? error.message : 'invalid code');
+  }
 }
 
 /** Runs the CLI and resolves to the process exit code. */

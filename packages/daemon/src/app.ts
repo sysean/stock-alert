@@ -290,7 +290,11 @@ export class Daemon {
       }),
       quotes: () => this.quotes.list(),
       watchlist: this.watchlist,
-      alerts: () => this.alerts.list(),
+      alerts: () =>
+        this.alerts.list().map((alert) => ({
+          ...alert,
+          state: this.alerts.getState(alert.id)?.name ?? 'armed',
+        })),
       events: this.events,
       channels: () => this.notifiers.map((n) => ({ id: n.id, kind: n.kind })),
       onCreateAlert: (input) => this.createAlert(input),

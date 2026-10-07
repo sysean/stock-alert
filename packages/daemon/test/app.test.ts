@@ -71,6 +71,7 @@ it('creates an alert over HTTP, fires on a crossing and records the event', asyn
     pollIntervalSec: 30,
     counts: { alerts: 1, watchlist: 1 },
   });
+  expect((await call('GET', '/alerts')).body[0]).toMatchObject({ code: '600519.SH', state: 'expired' });
   expect((await call('GET', '/channels')).body).toEqual([{ id: 'console', kind: 'push' }]);
 });
 
