@@ -1,0 +1,259 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { openStorage, WatchlistRepository } from '@stock-alert/core/storage';
+import {
+  ControlPlaneServer,
+  ensureApiToken,
+  type ControlPlaneDeps,
+} from '../src/control-plane.js';
+
+interface ResponseData {
+  status: number;
+  body: unknown;
+}
+
+function httpRequest(
+  port: number,
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {},
+): Promise<ResponseData> {
+  return new Promise((resolve, reject) => {
+    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const req = request({
+      host: '127.0.0.1',
+      port,
+      path,
+      method: options.method ?? 'GET',
+      headers: {
+        ...(options.token === undefined ? {} : { authorization: `Bearer ${options.token}` }),
+        ...(body === undefined
+          ? {}
+          : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }),
+      },
+    });
+    const chunks: Buffer[] = [];
+    req.on('response', (response) => {
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({
+          status: response.statusCode ?? 0,
+          body: text.length === 0 ? undefined : JSON.parse(text),
+        });
+      });
+    });
+    req.on('error', reject);
+    if (body !== undefined) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+function listen(server: ControlPlaneServer): Promise<number> {
+  return server.listen(0).then(() => {
+    const address = server.server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server did not bind to a TCP address');
+    }
+    return address.port;
+  });
+}
+
+const openServers: ControlPlaneServer[] = [];
+
+afterEach(async () => {
+  await Promise.all(openServers.splice(0).map((server) => server.close()));
+});
+
+it('generates a private token file, reuses it, and prefers a configured token', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-token-'));
+  try {
+    const tokenPath = join(directory, 'daemon.token');
+    const generated = ensureApiToken(tokenPath);
+    expect(generated).toBe((await readFile(tokenPath, 'utf8')).trim());
+    expect((await stat(tokenPath)).mode & 0o777).toBe(0o600);
+    expect(ensureApiToken(tokenPath)).toBe(generated);
+
+    const configuredPath = join(directory, 'configured.token');
+    expect(ensureApiToken(configuredPath, { apiToken: 'configured-token' })).toBe(
+      'configured-token',
+    );
+    await expect(stat(configuredPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('serves the control plane with bearer auth and injected dependencies', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-control-plane-'));
+  const storage = openStorage(':memory:');
+  const watchlist = new WatchlistRepository(storage);
+  const reload = vi.fn();
+  const shutdown = vi.fn();
+  const alertTest = vi.fn(async (id: string) => ({ id, ok: true }));
+  const channelTest = vi.fn(async (id: string) => ({ id, sent: true }));
+  const eventsList = vi.fn((limit: number) => [{ limit }]);
+  const createAlert = vi.fn(async (input: unknown) => ({
+    id: 'alert-2',
+    ...(input as Record<string, unknown>),
+  }));
+  const updateAlert = vi.fn(async (id: string, patch: unknown) => ({
+    id,
+    ...(patch as Record<string, unknown>),
+  }));
+  const deleteAlert = vi.fn(async (id: string) => ({ id, deleted: true }));
+  const deps: ControlPlaneDeps = {
+    status: {
+      uptime: 12,
+      pid: 1234,
+      pollIntervalSec: 10,
+      marketOpen: true,
+      counts: { watchlist: 0, alerts: 0 },
+    },
+    quotes: [{ code: '600519.SH', price: 1500 }],
+    watchlist,
+    alerts: [{ id: 'alert-1', code: '600519.SH' }],
+    events: { listRecent: eventsList },
+    channels: [{ id: 'console', kind: 'push' }],
+    onReload: reload,
+    onShutdown: shutdown,
+    onAlertTest: alertTest,
+    onChannelTest: channelTest,
+    onCreateAlert: createAlert,
+    onUpdateAlert: updateAlert,
+    onDeleteAlert: deleteAlert,
+  };
+  const tokenPath = join(directory, 'daemon.token');
+  const server = new ControlPlaneServer(deps, {
+    tokenFile: tokenPath,
+    host: '127.0.0.1',
+    port: 0,
+  });
+  openServers.push(server);
+  const token = server.token;
+
+  try {
+    const port = await listen(server);
+    await expect(httpRequest(port, '/health')).resolves.toMatchObject({ status: 401 });
+    await expect(httpRequest(port, '/health', { token: 'wrong-token' })).resolves.toMatchObject({
+      status: 401,
+    });
+    await expect(httpRequest(port, '/health', { token })).resolves.toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+
+    const created = await httpRequest(port, '/watchlist', {
+      method: 'POST',
+      token,
+      body: { code: '600519.SH', note: 'breakout' },
+    });
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({ code: '600519.SH', note: 'breakout' });
+    expect(await httpRequest(port, '/watchlist', { token })).toMatchObject({
+      status: 200,
+      body: [{ code: '600519.SH', note: 'breakout' }],
+    });
+    expect(
+      await httpRequest(port, '/watchlist/600519.SH', { method: 'DELETE', token }),
+    ).toMatchObject({ status: 200 });
+    expect(await httpRequest(port, '/watchlist', { token })).toEqual({ status: 200, body: [] });
+
+    expect(await httpRequest(port, '/status', { token })).toEqual({
+      status: 200,
+      body: deps.status,
+    });
+    expect(await httpRequest(port, '/quotes', { token })).toEqual({
+      status: 200,
+      body: deps.quotes,
+    });
+
+    const alertInput = {
+      code: '600519.SH',
+      level: 1500,
+      direction: 'up',
+    };
+    expect(
+      await httpRequest(port, '/alerts', {
+        method: 'POST',
+        token,
+        body: alertInput,
+      }),
+    ).toEqual({
+      status: 200,
+      body: { id: 'alert-2', ...alertInput },
+    });
+    expect(createAlert).toHaveBeenCalledWith(alertInput);
+
+    const alertPatch = { enabled: false };
+    expect(
+      await httpRequest(port, '/alerts/alert-1', {
+        method: 'PATCH',
+        token,
+        body: alertPatch,
+      }),
+    ).toEqual({
+      status: 200,
+      body: { id: 'alert-1', ...alertPatch },
+    });
+    expect(updateAlert).toHaveBeenCalledWith('alert-1', alertPatch);
+
+    expect(
+      await httpRequest(port, '/alerts/alert-1', { method: 'DELETE', token }),
+    ).toEqual({
+      status: 200,
+      body: { id: 'alert-1', deleted: true },
+    });
+    expect(deleteAlert).toHaveBeenCalledWith('alert-1');
+
+    expect(await httpRequest(port, '/alerts', { token })).toEqual({
+      status: 200,
+      body: [{ id: 'alert-1', code: '600519.SH' }],
+    });
+    expect(await httpRequest(port, '/events?limit=7', { token })).toEqual({
+      status: 200,
+      body: [{ limit: 7 }],
+    });
+    expect(await httpRequest(port, '/channels', { token })).toEqual({
+      status: 200,
+      body: [{ id: 'console', kind: 'push' }],
+    });
+    expect(await httpRequest(port, '/alerts/alert-1/test', { method: 'POST', token })).toEqual({
+      status: 200,
+      body: { id: 'alert-1', ok: true },
+    });
+    expect(alertTest).toHaveBeenCalledWith('alert-1', undefined);
+    expect(await httpRequest(port, '/channels/console/test', { method: 'POST', token })).toEqual({
+      status: 200,
+      body: { id: 'console', sent: true },
+    });
+    expect(channelTest).toHaveBeenCalledWith('console', undefined);
+
+    expect(await httpRequest(port, '/daemon/reload', { method: 'POST', token })).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect(await httpRequest(port, '/daemon/shutdown', { method: 'POST', token })).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect(reload).toHaveBeenCalledOnce();
+    expect(shutdown).toHaveBeenCalledOnce();
+
+    expect(await httpRequest(port, '/unknown', { token })).toEqual({
+      status: 404,
+      body: { error: 'Not Found' },
+    });
+    expect(await httpRequest(port, '/health', { method: 'POST', token })).toEqual({
+      status: 405,
+      body: { error: 'Method Not Allowed' },
+    });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
