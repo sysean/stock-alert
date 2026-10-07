@@ -1,0 +1,123 @@
+import type { AlertNotification, Notifier } from '@stock-alert/core';
+import {
+  defaultHttpClient,
+  type HttpClient,
+} from './http.js';
+
+export interface DiscordClock {
+  now(): Date;
+}
+
+export interface DiscordNotifierOptions {
+  transport?: 'webhook' | string;
+  webhookUrl?: string;
+  env?: Record<string, string | undefined>;
+  http?: HttpClient;
+  clock?: DiscordClock;
+}
+
+interface DiscordEmbed {
+  title: string;
+  description: string;
+  timestamp: string;
+  color: number;
+  fields: Array<{ name: string; value: string }>;
+}
+
+const defaultEnvironment = (): Record<string, string | undefined> => process.env;
+
+function validateWebhookUrl(url: string | undefined): string | undefined {
+  if (url === undefined || url.trim() === '') {
+    return 'missing webhook url';
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'discord.com') {
+      return 'invalid webhook url';
+    }
+  } catch {
+    return 'invalid webhook url';
+  }
+  return undefined;
+}
+
+function colorFor(message: AlertNotification): number {
+  if (message.severity === 'alert') {
+    return message.direction === 'up' ? 0x2ecc71 : 0xe74c3c;
+  }
+  return 0x3498db;
+}
+
+function toEmbed(message: AlertNotification): DiscordEmbed {
+  return {
+    title: message.title,
+    description: message.body,
+    timestamp: message.firedAt,
+    color: colorFor(message),
+    fields: [
+      { name: 'Code', value: message.code },
+      { name: 'Price', value: String(message.price) },
+      { name: 'Level', value: String(message.level) },
+      { name: 'Direction', value: message.direction },
+      { name: 'Time', value: message.firedAt },
+    ],
+  };
+}
+
+export class DiscordNotifier implements Notifier {
+  public readonly id = 'discord';
+
+  public readonly kind = 'push';
+
+  private readonly webhookUrl: string | undefined;
+
+  private readonly http: HttpClient;
+
+  public constructor(options: DiscordNotifierOptions = {}) {
+    const transport = options.transport ?? 'webhook';
+    if (transport !== 'webhook') {
+      throw new Error(`Unsupported Discord transport: ${transport}`);
+    }
+    const environment = options.env ?? defaultEnvironment();
+    this.webhookUrl = options.webhookUrl ?? environment.DISCORD_WEBHOOK_URL;
+    this.http = options.http ?? defaultHttpClient;
+  }
+
+  public async send(
+    message: AlertNotification,
+  ): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> {
+    const validationError = validateWebhookUrl(this.webhookUrl);
+    if (validationError !== undefined) {
+      return { ok: false, error: validationError, retryable: false };
+    }
+
+    try {
+      const response = await this.http.post(
+        this.webhookUrl as string,
+        { embeds: [toEmbed(message)] },
+        { 'content-type': 'application/json' },
+      );
+      if (response.status >= 200 && response.status < 300) {
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        error: `Discord webhook returned HTTP ${response.status}`,
+        retryable: response.status >= 500 || response.status === 429,
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Discord webhook request failed',
+        retryable: true,
+      };
+    }
+  }
+
+  public async healthcheck(): Promise<void> {
+    const validationError = validateWebhookUrl(this.webhookUrl);
+    if (validationError !== undefined) {
+      throw new Error(validationError);
+    }
+  }
+}

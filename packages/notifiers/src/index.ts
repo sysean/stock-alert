@@ -9,3 +9,12 @@ export type {
   NotifierConfig,
   NotifierFactory,
 } from './registry.js';
+export { DiscordNotifier } from './discord.js';
+export type {
+  DiscordClock,
+  DiscordNotifierOptions,
+} from './discord.js';
+export {
+  defaultHttpClient,
+} from './http.js';
+export type { HttpClient, HttpResponse } from './http.js';
