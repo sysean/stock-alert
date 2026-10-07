@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeCode } from '../src/normalizeCode.js';
+
+describe('normalizeCode', () => {
+  it.each([
+    ['600519', '600519.SH'],
+    ['000001', '000001.SZ'],
+    ['300750', '300750.SZ'],
+    ['688981', '688981.SH'],
+    ['430047', '430047.BJ'],
+    ['800001', '800001.BJ'],
+    ['830047.BJ', '830047.BJ'],
+  ])('normalizes %s to %s', (input, expected) => {
+    expect(normalizeCode(input)).toBe(expected);
+  });
+});
