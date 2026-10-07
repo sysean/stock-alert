@@ -169,8 +169,12 @@ export class TushareSource implements MarketDataSource {
     }
 
     const normalizedCodes = codes.map(normalizeCode);
+    const startDate = compactDate(
+      dateInShanghai(new Date(this.clock.now().getTime() - 14 * 24 * 60 * 60 * 1000)),
+    );
     const data = await this.request('daily', {
       ts_code: normalizedCodes.join(','),
+      start_date: startDate,
     }, 'ts_code,trade_date,close,pre_close');
     const rows = data.data === null || data.data === undefined
       ? []
@@ -182,9 +186,24 @@ export class TushareSource implements MarketDataSource {
             pre_close: number;
           }>(data.data?.fields ?? [], item),
         );
-    const quotes = new Map<string, Quote>();
+    /* Tushare returns daily rows oldest-first and un-ordered per code across a
+     * date range, so keep the newest trade_date per code instead of letting the
+     * last row overwrite the map (that bug surfaced as a 2001 quote). */
+    const latestByCode = new Map<string, {
+      ts_code: string;
+      trade_date: string;
+      close: number;
+      pre_close: number;
+    }>();
     for (const row of rows) {
-      const normalizedCode = normalizeCode(row.ts_code);
+      const key = normalizeCode(row.ts_code);
+      const current = latestByCode.get(key);
+      if (current === undefined || row.trade_date > current.trade_date) {
+        latestByCode.set(key, row);
+      }
+    }
+    const quotes = new Map<string, Quote>();
+    for (const [normalizedCode, row] of latestByCode) {
       quotes.set(normalizedCode, {
         code: normalizedCode,
         price: Number(row.close),

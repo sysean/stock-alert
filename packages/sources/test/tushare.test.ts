@@ -117,7 +117,7 @@ describe('TushareSource', () => {
         body: {
           api_name: 'daily',
           token: 'fake-token',
-          params: { ts_code: '600519.SH' },
+          params: { ts_code: '600519.SH', start_date: '20260923' },
           fields: 'ts_code,trade_date,close,pre_close',
         },
         headers: { 'content-type': 'application/json' },
@@ -145,6 +145,30 @@ describe('TushareSource', () => {
         source: 'tushare',
       },
     ]);
+  });
+
+  it('picks the newest trade date when tushare returns rows oldest-first', async () => {
+    const http = new StubHttp({
+      daily: {
+        code: 0,
+        msg: '成功',
+        data: {
+          fields: ['ts_code', 'trade_date', 'close', 'pre_close'],
+          items: [
+            ['600519.SH', '20010917', 35.84, 36.3],
+            ['600519.SH', '20260929', 1630, 1625],
+            ['600519.SH', '20260930', 1640.5, 1637],
+          ],
+        },
+      },
+    });
+    const source = createSource(http);
+
+    await expect(source.getQuote('600519.SH')).resolves.toMatchObject({
+      code: '600519.SH',
+      price: 1640.5,
+      prevClose: 1637,
+    });
   });
 
   it('caches stock_basic for 24 hours and searches symbol fields', async () => {
