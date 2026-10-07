@@ -25,8 +25,8 @@ it('fires when an armed alert crosses up to its level', () => {
   const result = evaluateAlert(
     alert,
     { name: 'armed', lastPrice: 99 },
-    quote(99),
-    quote(100),
+    quote(99, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     now,
   );
 
@@ -44,8 +44,8 @@ it('fires when an armed alert crosses down to its level', () => {
   const result = evaluateAlert(
     { ...alert, direction: 'down' },
     { name: 'armed', lastPrice: 101 },
-    quote(101),
-    quote(100),
+    quote(101, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     now,
   );
 
@@ -64,8 +64,8 @@ it('expires a once alert after its first crossing', () => {
   const first = evaluateAlert(
     onceAlert,
     { name: 'armed', lastPrice: 99 },
-    quote(99),
-    quote(100),
+    quote(99, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     now,
   );
 
@@ -75,8 +75,8 @@ it('expires a once alert after its first crossing', () => {
   const second = evaluateAlert(
     onceAlert,
     first.next,
-    quote(99),
-    quote(100),
+    quote(99, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     new Date(now.getTime() + 30_000),
   );
 
@@ -88,16 +88,16 @@ it('repeats an every alert only after its cooldown while price stays on the cros
   const first = evaluateAlert(
     alert,
     { name: 'armed', lastPrice: 99 },
-    quote(99),
-    quote(100),
+    quote(99, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     now,
   );
 
   const beforeCooldown = evaluateAlert(
     alert,
     first.next,
-    quote(100),
-    quote(101),
+    quote(100, '2026-10-07T00:59:02.000Z'),
+    quote(101, '2026-10-07T00:59:03.000Z'),
     new Date(now.getTime() + 899_000),
   );
   expect(beforeCooldown.fire).toBe(false);
@@ -106,8 +106,8 @@ it('repeats an every alert only after its cooldown while price stays on the cros
   const atCooldown = evaluateAlert(
     alert,
     beforeCooldown.next,
-    quote(101),
-    quote(102),
+    quote(101, '2026-10-07T00:59:04.000Z'),
+    quote(102, '2026-10-07T00:59:05.000Z'),
     new Date(now.getTime() + 900_000),
   );
   expect(atCooldown.fire).toBe(true);
@@ -121,8 +121,8 @@ it('rearms after an up alert moves beyond the configured reverse percentage', ()
   const first = evaluateAlert(
     rearmAlert,
     { name: 'armed', lastPrice: 99 },
-    quote(99),
-    quote(100),
+    quote(99, '2026-10-07T00:59:00.000Z'),
+    quote(100, '2026-10-07T00:59:01.000Z'),
     now,
   );
 
@@ -132,8 +132,8 @@ it('rearms after an up alert moves beyond the configured reverse percentage', ()
   const atBoundary = evaluateAlert(
     rearmAlert,
     first.next,
-    quote(100),
-    quote(99.7),
+    quote(100, '2026-10-07T00:59:02.000Z'),
+    quote(99.7, '2026-10-07T00:59:03.000Z'),
     new Date(now.getTime() + 1_000),
   );
   expect(atBoundary.fire).toBe(false);
@@ -142,8 +142,8 @@ it('rearms after an up alert moves beyond the configured reverse percentage', ()
   const rearmed = evaluateAlert(
     rearmAlert,
     atBoundary.next,
-    quote(99.7),
-    quote(99.69),
+    quote(99.7, '2026-10-07T00:59:04.000Z'),
+    quote(99.69, '2026-10-07T00:59:05.000Z'),
     new Date(now.getTime() + 2_000),
   );
   expect(rearmed.fire).toBe(false);
@@ -152,10 +152,42 @@ it('rearms after an up alert moves beyond the configured reverse percentage', ()
   const second = evaluateAlert(
     rearmAlert,
     rearmed.next,
-    quote(99.69),
-    quote(100),
+    quote(99.69, '2026-10-07T00:59:06.000Z'),
+    quote(100, '2026-10-07T00:59:07.000Z'),
     new Date(now.getTime() + 3_000),
   );
   expect(second.fire).toBe(true);
   expect(second.next.name).toBe('disarmed');
+});
+
+it.each([
+  ['current price is unavailable', quote(99), quote(0)],
+  ['previous price is unavailable', quote(0), quote(100)],
+])('skips when the %s without changing alert state', (_case, previous, current) => {
+  const state: AlertState = { name: 'armed', lastPrice: 99 };
+  const result = evaluateAlert(alert, state, previous, current, now);
+
+  expect(result).toEqual({
+    fire: false,
+    reason: 'invalid-price',
+    next: state,
+  });
+});
+
+it('skips a quote whose market timestamp has not changed', () => {
+  const state: AlertState = { name: 'armed', lastPrice: 99 };
+  const timestamp = '2026-10-07T00:59:00.000Z';
+  const result = evaluateAlert(
+    alert,
+    state,
+    quote(99, timestamp),
+    quote(100, timestamp),
+    now,
+  );
+
+  expect(result).toEqual({
+    fire: false,
+    reason: 'stale-quote',
+    next: state,
+  });
 });

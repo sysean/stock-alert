@@ -37,6 +37,14 @@ export function evaluateAlert(
   curr: Quote,
   now: Date,
 ): AlertEvaluation {
+  if (curr.price <= 0 || (prev !== undefined && prev.price <= 0)) {
+    return { fire: false, reason: 'invalid-price', next: state };
+  }
+
+  if (prev !== undefined && curr.ts === prev.ts) {
+    return { fire: false, reason: 'stale-quote', next: state };
+  }
+
   if (state.name === 'expired') {
     return { fire: false, reason: 'expired', next: state };
   }
