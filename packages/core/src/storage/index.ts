@@ -10,6 +10,17 @@ export interface Storage {
   close(): void;
 }
 
+export type StorageDatabase = Database.Database;
+export type StorageInput = Storage | StorageDatabase;
+
+export function getDatabase(storage: StorageInput): StorageDatabase {
+  if ('db' in storage) {
+    return storage.db;
+  }
+
+  return storage;
+}
+
 function ensureParentDirectory(path: string): void {
   if (path === ':memory:' || path.startsWith('file:')) {
     return;
@@ -58,3 +69,6 @@ export function openStorage(path: string): Storage {
 }
 
 export const newStorage = openStorage;
+
+export { AlertRepository } from './alerts.js';
+export type { StoredAlertState } from './alerts.js';
