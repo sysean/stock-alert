@@ -39,3 +39,22 @@ it('fires when an armed alert crosses up to its level', () => {
     },
   });
 });
+
+it('fires when an armed alert crosses down to its level', () => {
+  const result = evaluateAlert(
+    { ...alert, direction: 'down' },
+    { name: 'armed', lastPrice: 101 },
+    quote(101),
+    quote(100),
+    now,
+  );
+
+  expect(result).toEqual({
+    fire: true,
+    next: {
+      name: 'fired',
+      lastPrice: 100,
+      lastFiredAt: now.toISOString(),
+    },
+  });
+});

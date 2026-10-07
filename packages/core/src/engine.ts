@@ -24,9 +24,9 @@ export function evaluateAlert(
   const previousPrice = prev?.price ?? state.lastPrice;
   const crossed =
     previousPrice !== undefined &&
-    alert.direction === 'up' &&
-    previousPrice < alert.level &&
-    curr.price >= alert.level;
+    (alert.direction === 'up'
+      ? previousPrice < alert.level && curr.price >= alert.level
+      : previousPrice > alert.level && curr.price <= alert.level);
 
   if (crossed) {
     return {
