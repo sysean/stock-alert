@@ -4,9 +4,11 @@
   "private": true,
   "packageManager": "pnpm@10.9.0",
   "scripts": {
+    "test": "vitest run",
     "typecheck": "pnpm -r exec tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3"
   }
 }
