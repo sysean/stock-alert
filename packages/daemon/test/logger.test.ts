@@ -59,3 +59,31 @@ it('rotates a stale daemon.log left from a previous day at startup', async () =>
   logger.info('today');
   expect(await readFile(join(dir, 'daemon.log.2026-10-06'), 'utf8')).toBe('yesterday\n');
 });
+
+it('tails recent entries newest first, filtered by level, skipping garbage lines', async () => {
+  let t = 0;
+  const logger = new Logger({ dir, clock: { now: () => new Date(2026, 9, 7, 10, 0, t++) } });
+  logger.info('one');
+  logger.error('two', { error: 'boom' });
+  logger.warn('three');
+  await writeFile(join(dir, 'daemon.log'), `${await readFile(join(dir, 'daemon.log'), 'utf8')}not json\n`);
+  logger.error('four');
+  expect(logger.tail(10).map((e) => e.msg)).toEqual(['four', 'three', 'two', 'one']);
+  expect(logger.tail(10, 'error').map((e) => e.msg)).toEqual(['four', 'two']);
+  expect(logger.tail(2).map((e) => e.msg)).toEqual(['four', 'three']);
+  expect(logger.tail(10, 'error')[1]).toMatchObject({ level: 'error', error: 'boom' });
+});
+
+it('tail still redacts secrets and falls back to the previous day when today has few entries', async () => {
+  let now = new Date(2026, 9, 7, 23, 0, 0);
+  const logger = new Logger({ dir, clock: { now: () => now }, secrets: ['s3cret'] });
+  logger.info('yesterday has s3cret');
+  now = new Date(2026, 9, 8, 0, 5, 0);
+  logger.info('today');
+  const msgs = logger.tail(10).map((e) => e.msg);
+  expect(msgs).toEqual(['today', 'yesterday has [REDACTED]']);
+});
+
+it('tail on a missing log returns an empty list', () => {
+  expect(new Logger({ dir }).tail(10)).toEqual([]);
+});

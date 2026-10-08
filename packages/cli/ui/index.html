@@ -42,11 +42,11 @@
       <span class="mod-value" id="fired-count">0</span>
       <span class="mod-note" id="fired-note">暂无</span>
     </div>
-    <div class="mod" id="mod-feed">
+    <button type="button" class="mod link" id="mod-feed" title="查看日志">
       <span class="mod-label">行情</span>
       <span class="mod-value feed" id="feed-state">正常</span>
       <span class="mod-note" id="feed-note"></span>
-    </div>
+    </button>
   </section>
 
   <div class="toolbar">
@@ -55,6 +55,7 @@
       <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">提醒</button>
       <button role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" tabindex="-1">事件</button>
       <button role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false" tabindex="-1">渠道</button>
+      <button role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">日志</button>
     </nav>
     <div class="tools" id="board-tools">
       <input class="search" id="search" type="search" placeholder="搜索代码或名称" aria-label="搜索代码或名称" autocomplete="off">
@@ -63,6 +64,14 @@
         <option value="change">涨跌幅</option>
         <option value="code">代码</option>
       </select>
+    </div>
+    <div class="tools" id="logs-tools" hidden>
+      <div class="segmented compact" role="group" aria-label="日志级别">
+        <button type="button" data-level="all" aria-pressed="true">全部</button>
+        <button type="button" data-level="error" aria-pressed="false">错误</button>
+        <button type="button" data-level="warn" aria-pressed="false">警告</button>
+        <button type="button" data-level="info" aria-pressed="false">信息</button>
+      </div>
     </div>
     <div class="tools" id="events-tools" hidden>
       <div class="segmented compact" role="group" aria-label="事件类型">
@@ -79,12 +88,13 @@
     <section id="panel-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden></section>
     <section id="panel-events" role="tabpanel" aria-labelledby="tab-events" hidden></section>
     <section id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" hidden></section>
+    <section id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden></section>
   </main>
 
   <footer class="keys">
     <span><kbd>N</kbd> 添加提醒</span>
     <span><kbd>/</kbd> 搜索</span>
-    <span><kbd>1</kbd>–<kbd>4</kbd> 切换页面</span>
+    <span><kbd>1</kbd>–<kbd>5</kbd> 切换页面</span>
     <span><kbd>R</kbd> 立即刷新</span>
   </footer>
 

@@ -58,6 +58,7 @@ export interface ControlPlaneDeps {
   onCreateAlert?: (input: unknown) => unknown | Promise<unknown>;
   onUpdateAlert?: (id: string, patch: unknown) => unknown | Promise<unknown>;
   onDeleteAlert?: (id: string) => unknown | Promise<unknown>;
+  logs?: (limit: number, level?: 'info' | 'warn' | 'error') => unknown[] | Promise<unknown[]>;
   onUpdateSettings?: (body: unknown) => unknown | Promise<unknown>;
   onLookupSymbol?: (code: string) => unknown | Promise<unknown>;
 }
@@ -177,6 +178,7 @@ type Route =
   | { name: 'alert-test'; methods: readonly ['POST']; value: string }
   | { name: 'symbol'; methods: readonly ['GET']; value: string }
   | { name: 'events'; methods: readonly ['GET'] }
+  | { name: 'logs'; methods: readonly ['GET'] }
   | { name: 'channels'; methods: readonly ['GET'] }
   | { name: 'channel-test'; methods: readonly ['POST']; value: string }
   | { name: 'settings'; methods: readonly ['PATCH'] }
@@ -212,6 +214,9 @@ function routeFor(pathname: string): Route | undefined {
   }
   if (pathname === '/events') {
     return { name: 'events', methods: ['GET'] };
+  }
+  if (pathname === '/logs') {
+    return { name: 'logs', methods: ['GET'] };
   }
   if (pathname === '/channels') {
     return { name: 'channels', methods: ['GET'] };
@@ -516,6 +521,18 @@ export class ControlPlaneServer {
         sendJson(response, 200, await this.deps.events.listRecent(limit));
         return;
       }
+      case 'logs': {
+        if (this.deps.logs === undefined) {
+          throw new HttpError(501, 'Not Implemented');
+        }
+        const level = url.searchParams.get('level') ?? undefined;
+        if (level !== undefined && !['info', 'warn', 'error'].includes(level)) {
+          throw new HttpError(400, 'Invalid level');
+        }
+        const limit = Math.min(this.eventLimit(url.searchParams.get('limit'), 200), 1000);
+        sendJson(response, 200, await this.deps.logs(limit, level as 'info' | 'warn' | 'error' | undefined));
+        return;
+      }
       case 'channels':
         sendJson(response, 200, await resolveProvider(this.deps.channels));
         return;
@@ -579,9 +596,9 @@ export class ControlPlaneServer {
     return Promise.resolve(callback(id, body));
   }
 
-  private eventLimit(raw: string | null): number {
+  private eventLimit(raw: string | null, fallback = 100): number {
     if (raw === null || raw.length === 0) {
-      return 100;
+      return fallback;
     }
     const limit = Number(raw);
     if (!Number.isInteger(limit) || limit < 0) {

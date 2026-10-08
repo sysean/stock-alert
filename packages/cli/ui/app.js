@@ -2,6 +2,7 @@ import {
   buildRows,
   deviationPct,
   filterRows,
+  formatLogFields,
   formatPct,
   positionPct,
   proximityOf,
@@ -15,7 +16,8 @@ const REFRESH_MS = 3000;
 const REPEAT = { once: '只提醒一次', rearm: '回落后再提醒', every: '每次穿越' };
 const STATE = { armed: '待触发', fired: '已触发', disarmed: '等待回落', expired: '已用完' };
 const KIND = { fired: '触发', skipped: '跳过', error: '错误', test: '测试' };
-const TABS = ['board', 'alerts', 'events', 'channels'];
+const TABS = ['board', 'alerts', 'events', 'channels', 'logs'];
+const LEVEL = { error: '错误', warn: '警告', info: '信息' };
 
 function load(key, fallback) {
   try {
@@ -47,6 +49,9 @@ const state = {
   sort: load('sa.sort', 'proximity'),
   query: '',
   eventKind: 'all',
+  logs: [],
+  logLevel: 'all',
+  logsError: null,
 };
 
 class ApiError extends Error {
@@ -560,6 +565,58 @@ function renderChannels() {
   );
 }
 
+/* ---------- logs tab ---------- */
+
+async function loadLogs() {
+  try {
+    const query = state.logLevel === 'all' ? '' : `&level=${state.logLevel}`;
+    state.logs = await api('GET', `/logs?limit=200${query}`);
+    state.logsError = null;
+  } catch (error) {
+    state.logsError = error.message;
+  }
+  if (state.tab === 'logs') renderLogs();
+}
+
+function renderLogs() {
+  const panel = $('#panel-logs');
+  if (state.logsError) {
+    panel.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: '读取日志失败' }), h('p', { text: state.logsError })));
+    return;
+  }
+  if (state.logs.length === 0) {
+    panel.replaceChildren(
+      h('div', { class: 'empty' }, h('h2', { text: state.logLevel === 'all' ? '还没有日志' : `没有${LEVEL[state.logLevel]}级别的日志` }), h('p', { text: '后台服务运行时的启动、轮询失败、配置变更等都会记在这里。' })),
+    );
+    return;
+  }
+  const rows = state.logs.map((entry) =>
+    h(
+      'tr',
+      { 'data-level': entry.level },
+      h('td', { class: 'muted', text: formatTime(entry.ts) }),
+      h('td', {}, h('span', { class: `chip ${entry.level === 'error' ? 'err' : entry.level === 'warn' ? 'error' : ''}`, text: LEVEL[entry.level] ?? entry.level })),
+      h('td', { class: 'msg', text: entry.msg }),
+      h('td', { class: 'fields', text: formatLogFields(entry) }),
+    ),
+  );
+  panel.replaceChildren(
+    h('div', { class: 'scroll' }, h('table', { class: 'sheet logsheet' }, h('thead', {}, h('tr', {}, ...['时间', '级别', '内容', '详情'].map((t) => h('th', { text: t })))), h('tbody', {}, rows))),
+  );
+}
+
+function setLogLevel(level) {
+  state.logLevel = level;
+  for (const button of document.querySelectorAll('#logs-tools [data-level]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.level === level));
+  }
+  loadLogs();
+}
+
+for (const button of document.querySelectorAll('#logs-tools [data-level]')) {
+  button.addEventListener('click', () => setLogLevel(button.dataset.level));
+}
+
 /* ---------- data loading ---------- */
 
 let refreshing = null;
@@ -593,6 +650,7 @@ async function doRefresh() {
   if (state.tab === 'alerts') renderAlerts();
   if (state.tab === 'events') renderEvents();
   if (state.tab === 'channels') renderChannels();
+  if (state.tab === 'logs') await loadLogs();
 }
 
 /* ---------- tabs & toolbar ---------- */
@@ -609,9 +667,11 @@ function selectTab(tab, focus) {
   }
   $('#board-tools').hidden = tab !== 'board';
   $('#events-tools').hidden = tab !== 'events';
+  $('#logs-tools').hidden = tab !== 'logs';
   if (tab === 'alerts') renderAlerts();
   if (tab === 'channels') renderChannels();
   if (tab === 'events') renderEvents();
+  if (tab === 'logs') loadLogs();
   history.replaceState(null, '', `#${tab}`);
 }
 
@@ -622,6 +682,11 @@ $('.tabs').addEventListener('keydown', (event) => {
   const index = TABS.indexOf(state.tab);
   if (event.key === 'ArrowRight') selectTab(TABS[(index + 1) % TABS.length], true);
   if (event.key === 'ArrowLeft') selectTab(TABS[(index + TABS.length - 1) % TABS.length], true);
+});
+
+$('#mod-feed').addEventListener('click', () => {
+  selectTab('logs');
+  setLogLevel(summarize(buildRows(state.watchlist, state.quotes, state.alerts), state.events, new Date()).recentErrors.length > 0 ? 'error' : 'all');
 });
 
 $('#interval').addEventListener('change', async (event) => {
@@ -798,7 +863,7 @@ document.addEventListener('keydown', (event) => {
     $('#search').focus();
   } else if (event.key === 'r' || event.key === 'R') {
     refresh();
-  } else if (['1', '2', '3', '4'].includes(event.key)) {
+  } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
     selectTab(TABS[Number(event.key) - 1]);
   }
 });

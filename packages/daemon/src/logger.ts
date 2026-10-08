@@ -1,4 +1,14 @@
-import { appendFileSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const REDACTED = '[REDACTED]';
@@ -23,7 +33,35 @@ export interface LoggerOptions {
   secrets?: string[];
 }
 
-type Level = 'info' | 'warn' | 'error';
+export type LogLevel = 'info' | 'warn' | 'error';
+type Level = LogLevel;
+
+export interface LogEntry {
+  ts: string;
+  level: LogLevel;
+  msg: string;
+  [field: string]: unknown;
+}
+
+const TAIL_BYTES = 1024 * 1024;
+
+function readTail(path: string): string {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return '';
+  }
+  try {
+    const size = statSync(path).size;
+    const length = Math.min(size, TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    return buffer.toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function dayKey(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
@@ -59,6 +97,36 @@ export class Logger {
     } catch {
       // no existing log file
     }
+  }
+
+  /** Most recent entries, newest first; falls back to the latest rotated file when today's log is short. */
+  public tail(limit: number, level?: LogLevel): LogEntry[] {
+    const collect = (path: string): LogEntry[] =>
+      readTail(path)
+        .split('\n')
+        .flatMap((line) => {
+          if (line.trim() === '') {
+            return [];
+          }
+          try {
+            const entry = JSON.parse(redact(line, this.secrets)) as LogEntry;
+            return typeof entry.msg === 'string' && (level === undefined || entry.level === level) ? [entry] : [];
+          } catch {
+            return [];
+          }
+        })
+        .reverse();
+    let entries = collect(this.file);
+    if (entries.length < limit) {
+      const rotated = readdirSync(this.dir)
+        .filter((name) => ROTATED.test(name))
+        .sort()
+        .pop();
+      if (rotated !== undefined) {
+        entries = [...entries, ...collect(join(this.dir, rotated))];
+      }
+    }
+    return entries.slice(0, limit);
   }
 
   public addSecret(secret: string): void {

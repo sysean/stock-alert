@@ -159,3 +159,10 @@ it('proxies settings changes with a same-origin PATCH only', async () => {
   });
   expect(foreign.status).toBe(403);
 });
+
+it('proxies the log list', async () => {
+  const h = await harness();
+  h.routes.set('GET /logs?level=error', { body: [{ msg: 'poll failed' }] });
+  const server = await boot(h);
+  expect(await (await fetch(`${server.url}/api/logs?level=error`)).json()).toEqual([{ msg: 'poll failed' }]);
+});

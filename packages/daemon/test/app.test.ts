@@ -393,3 +393,16 @@ it('changes the poll interval at runtime, validates it, and keeps it across rest
   const again = await boot();
   expect((await again.call('GET', '/status')).body.pollIntervalSec).toBe(20);
 });
+
+it('exposes the daemon log, including poll failures, over /logs', async () => {
+  const { call } = await boot();
+  source.setQuote(quote(1490, '2026-10-06T07:00:00Z'));
+  await call('POST', '/alerts', { code: '600519', level: 1500, direction: 'up' });
+  source.setQuotes([]);
+  await daemon!.tick();
+  const errors = await call('GET', '/logs?level=error');
+  expect(errors.status).toBe(200);
+  expect(errors.body[0]).toMatchObject({ level: 'error', msg: 'poll failed' });
+  const all = await call('GET', '/logs?limit=50');
+  expect(all.body.map((e: { msg: string }) => e.msg)).toContain('daemon started');
+});

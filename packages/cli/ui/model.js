@@ -167,3 +167,11 @@ export function quoteFreshness(ts, now, marketOpen) {
   }
   return { label: `${hm}:${pad(at.getSeconds())}`, stale: false };
 }
+
+/** Extra fields of a log entry (everything but ts/level/msg) as `key=value` text. */
+export function formatLogFields(entry) {
+  return Object.entries(entry)
+    .filter(([key]) => !['ts', 'level', 'msg'].includes(key))
+    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+    .join(' ');
+}

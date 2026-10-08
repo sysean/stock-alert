@@ -375,3 +375,37 @@ it('routes PATCH /settings to onUpdateSettings and 501s without it', async () =>
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('serves logs with a validated limit and level, and 501s without a provider', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-logs-'));
+  const storage = openStorage(':memory:');
+  const base: ControlPlaneDeps = {
+    status: { uptime: 0, pid: 1, pollIntervalSec: 30, marketOpen: false, counts: { watchlist: 0, alerts: 0 } },
+    quotes: [],
+    watchlist: new WatchlistRepository(storage),
+    alerts: [],
+    events: { listRecent: () => [] },
+    channels: [],
+  };
+  const calls: Array<[number, string | undefined]> = [];
+  const withLogs = new ControlPlaneServer(
+    { ...base, logs: (limit, level) => (calls.push([limit, level]), [{ msg: 'x' }]) },
+    { tokenFile: join(directory, 'a'), port: 0 },
+  );
+  const without = new ControlPlaneServer(base, { tokenFile: join(directory, 'b'), port: 0 });
+  openServers.push(withLogs, without);
+  try {
+    const port = await listen(withLogs);
+    const token = withLogs.token;
+    expect(await httpRequest(port, '/logs?limit=5&level=error', { token })).toEqual({ status: 200, body: [{ msg: 'x' }] });
+    expect(await httpRequest(port, '/logs', { token })).toMatchObject({ status: 200 });
+    expect(calls).toEqual([[5, 'error'], [200, undefined]]);
+    expect(await httpRequest(port, '/logs?level=debug', { token })).toMatchObject({ status: 400 });
+    expect(await httpRequest(port, '/logs?limit=-1', { token })).toMatchObject({ status: 400 });
+    const port2 = await listen(without);
+    expect(await httpRequest(port2, '/logs', { token: without.token })).toMatchObject({ status: 501 });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

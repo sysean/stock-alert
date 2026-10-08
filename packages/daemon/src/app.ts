@@ -334,6 +334,7 @@ export class Daemon {
       channels: () => this.notifiers.map((n) => ({ id: n.id, kind: n.kind })),
       onCreateAlert: (input) => this.createAlert(input),
       onUpdateAlert: (id, patch) => this.updateAlert(id, patch),
+      logs: (limit, level) => this.logger.tail(limit, level),
       onLookupSymbol: (code) => this.lookupSymbol(code),
       onUpdateSettings: (body) => this.updateSettings(body),
       onDeleteAlert: (id) => {

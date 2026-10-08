@@ -161,3 +161,13 @@ it('describes quote freshness: closing price when closed, stale when open and ol
   expect(stale.stale).toBe(true);
   expect(stale.label).toMatch(/滞后/);
 });
+
+import { formatLogFields } from '../ui/model.js';
+
+it('formats the extra fields of a log entry as key=value pairs', () => {
+  expect(formatLogFields({ ts: 't', level: 'error', msg: 'poll failed', error: 'boom', code: '600519.SH' })).toBe(
+    'error=boom code=600519.SH',
+  );
+  expect(formatLogFields({ ts: 't', level: 'info', msg: 'x' })).toBe('');
+  expect(formatLogFields({ ts: 't', level: 'info', msg: 'x', n: 3, nested: { a: 1 } })).toBe('n=3 nested={"a":1}');
+});
