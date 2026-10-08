@@ -9,7 +9,7 @@
 - T1–T27 全部完成。
 - 计划外但必需的两步（已做）：控制面支持实时 provider；`app.ts` 把配置/存储/数据源/通知/调度/控制面装配成 daemon，`main.ts` 为 `stockalertd` 入口（tsup 打包，迁移 SQL 复制到 `dist/migrations`）。
 - CLI 已有：`daemon status|start|stop|restart|logs`、`add`、`rm`、`alerts`、`ls`、`watch`、`events`、`channels [test]`、`--no-autostart`、`--json`、`NO_COLOR`（对应 T28–T32、T34，以及 T33 的 events/channels）。
-- **Web 仪表盘** `sa ui`（计划外新增，用户要求）：`packages/cli/ui/`（纯 HTML/CSS/JS，无新依赖）+ `src/ui-server.ts`（静态服务 + 注入 token 的 `/api/*` 代理，校验 Host/Origin，只放行 health/status/quotes/watchlist/alerts/events/channels）。页面：盯盘（价位标尺）/提醒/事件/渠道 + 添加提醒对话框，支持深色、手机宽度。`model.js` 是页面与测试共用的纯逻辑。
+- **Web 仪表盘** `stockalert ui`（计划外新增，用户要求）：`packages/cli/ui/`（纯 HTML/CSS/JS，无新依赖）+ `src/ui-server.ts`（静态服务 + 注入 token 的 `/api/*` 代理，校验 Host/Origin，只放行 health/status/quotes/watchlist/alerts/events/channels）。页面：盯盘（价位标尺）/提醒/事件/渠道 + 添加提醒对话框，支持深色、手机宽度。`model.js` 是页面与测试共用的纯逻辑。
 - 默认轮询间隔已改为 **30s**。
 - 新浪行情已真网冒烟通过（`600519.SH`/`000001.SZ`，GBK 名称、昨收、时间戳均正确）。
 
@@ -26,7 +26,7 @@ pnpm install && pnpm -r build
 node packages/cli/dist/main.js add 600519 --at 1500 --direction up   # 自动拉起 daemon
 node packages/cli/dist/main.js ls
 node packages/cli/dist/main.js ui          # 打开 Web 仪表盘 http://127.0.0.1:19480
-# 想直接敲 sa：cd packages/cli && pnpm link --global
+# 想直接敲 stockalert：运行 ./scripts/install.sh
 ```
 
 数据目录 `~/.stock-alert/`：`stock-alert.db`、`daemon.pid`、`daemon.token`（0600）、`logs/`、`.env`、`config.json`。

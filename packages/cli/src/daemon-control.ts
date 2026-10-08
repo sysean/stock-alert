@@ -68,7 +68,7 @@ export async function startDaemon(
     }
     await ctx.sleep(POLL_MS);
   }
-  throw new CliError('daemon did not become healthy in time; check: sa daemon logs');
+  throw new CliError('daemon did not become healthy in time; check: stockalert daemon logs');
 }
 
 export async function stopDaemon(ctx: CliContext): Promise<'stopped' | 'not-running'> {

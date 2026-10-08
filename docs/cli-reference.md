@@ -1,6 +1,6 @@
 # 命令行参考
 
-命令是 `stockalert`，别名 `sa`。除 `daemon` 子命令外，`add`、`ls`、`watch`、`ui` 在 daemon 没运行时会自动拉起它，并在 stderr 提示"已启动后台服务 (pid=NNN)"。用全局选项 `--no-autostart` 可以关闭。
+命令是 `stockalert`。（没有 `sa` 别名：macOS 自带一个 `/usr/sbin/sa`，会冲突。）除 `daemon` 子命令外，`add`、`ls`、`watch`、`ui` 在 daemon 没运行时会自动拉起它，并在 stderr 提示"已启动后台服务 (pid=NNN)"。用全局选项 `--no-autostart` 可以关闭。
 
 ## 退出码
 
@@ -15,18 +15,18 @@
 
 | 命令 | 说明 |
 | --- | --- |
-| `sa daemon status [--json]` | 进程号、运行时长、检查间隔、是否开市、自选和提醒数量 |
-| `sa daemon start` | 后台启动；已在运行则直接报告 |
-| `sa daemon stop` | 发送 SIGTERM 并等待退出；pidfile 过期会自动清理 |
-| `sa daemon restart` | 先停再启 |
-| `sa daemon logs [-n 50] [-f]` | 显示 `~/.stock-alert/logs/daemon.log` 末尾；`-f` 持续跟随 |
+| `stockalert daemon status [--json]` | 进程号、运行时长、检查间隔、是否开市、自选和提醒数量 |
+| `stockalert daemon start` | 后台启动；已在运行则直接报告 |
+| `stockalert daemon stop` | 发送 SIGTERM 并等待退出；pidfile 过期会自动清理 |
+| `stockalert daemon restart` | 先停再启 |
+| `stockalert daemon logs [-n 50] [-f]` | 显示 `~/.stock-alert/logs/daemon.log` 末尾；`-f` 持续跟随 |
 
 ## 提醒
 
 ```sh
-sa add 600519 --at 1500 --direction up [--repeat rearm] [--rearm 0.3] [--cooldown 900] [--channel discord mac] [--note "破前高"]
-sa alerts [--code 600519] [--json]     # 规则及状态：armed / fired / disarmed / expired
-sa rm 600519 [--at 1500]               # 不带 --at 删除该股票的全部提醒并移出自选
+stockalert add 600519 --at 1500 --direction up [--repeat rearm] [--rearm 0.3] [--cooldown 900] [--channel discord mac] [--note "破前高"]
+stockalert alerts [--code 600519] [--json]     # 规则及状态：armed / fired / disarmed / expired
+stockalert rm 600519 [--at 1500]               # 不带 --at 删除该股票的全部提醒并移出自选
 ```
 
 - 代码可以写 `600519` 或 `600519.SH`。**添加时会校验代码是否存在**（tushare 优先，退回新浪），不存在返回错误且不会写入。
@@ -37,18 +37,18 @@ sa rm 600519 [--at 1500]               # 不带 --at 删除该股票的全部提
 
 | 命令 | 说明 |
 | --- | --- |
-| `sa ls [--json]` | 表格：代码、名称、现价、涨跌、生效价位、最近价位及距离。尊重 `NO_COLOR`，红涨绿跌 |
-| `sa watch [--interval 3]` | 前台刷新的 `ls` |
-| `sa events [--limit 20] [--json]` | 触发和出错历史（测试通知不会留在这里） |
-| `sa channels [--json]` | 通知渠道列表 |
-| `sa channels test <id>` | 通过某渠道发一条测试消息，失败时退出码为 1 |
-| `sa source test <code> [--json]` | 按 daemon 添加提醒时的方式查一次代码：名称、现价、涨跌 |
+| `stockalert ls [--json]` | 表格：代码、名称、现价、涨跌、生效价位、最近价位及距离。尊重 `NO_COLOR`，红涨绿跌 |
+| `stockalert watch [--interval 3]` | 前台刷新的 `ls` |
+| `stockalert events [--limit 20] [--json]` | 触发和出错历史（测试通知不会留在这里） |
+| `stockalert channels [--json]` | 通知渠道列表 |
+| `stockalert channels test <id>` | 通过某渠道发一条测试消息，失败时退出码为 1 |
+| `stockalert source test <code> [--json]` | 按 daemon 添加提醒时的方式查一次代码：名称、现价、涨跌 |
 
 ## 设置
 
 ```sh
-sa config get [pollIntervalSec]
-sa config set pollIntervalSec 20      # 5–3600 秒的整数，立即生效，重启后保留
+stockalert config get [pollIntervalSec]
+stockalert config set pollIntervalSec 20      # 5–3600 秒的整数，立即生效，重启后保留
 ```
 
 目前只有 `pollIntervalSec` 可以在运行时修改，其余设置见[配置参考](config-reference.md)。
@@ -56,7 +56,7 @@ sa config set pollIntervalSec 20      # 5–3600 秒的整数，立即生效，�
 ## 仪表盘
 
 ```sh
-sa ui [--port 19480] [--no-open]
+stockalert ui [--port 19480] [--no-open]
 ```
 
 前台运行本地服务并打开浏览器，`Ctrl-C` 停止。页面功能：盯盘（价位标尺）、提醒、事件、渠道、日志；每个价位标注"今日可触达 / 今日无法触达"（见下），全部价位都无法触达的股票排在盯盘列表最后；检查间隔下拉框（5、10、20、30、40、50、60 秒）；添加提醒时实时预览名称和现价。快捷键：`N` 添加、`/` 搜索、`1`–`5` 切换页面、`R` 刷新。

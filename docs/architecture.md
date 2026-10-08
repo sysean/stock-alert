@@ -7,7 +7,7 @@ packages/core        领域模型、端口、穿越状态机、SQLite 存储（�
 packages/sources     行情源适配器：新浪（实时）、tushare（股票列表/日历/日线）、fake
 packages/notifiers   通知适配器：console、discord（webhook|bot）、mac；重试与投递落账
 packages/daemon      stockalertd：配置、轮询、调度、控制面 HTTP、日志、pidfile
-packages/cli         sa：命令行客户端 + 本地仪表盘服务（ui/ 下是纯 HTML/CSS/JS）
+packages/cli         stockalert：命令行客户端 + 本地仪表盘服务（ui/ 下是纯 HTML/CSS/JS）
 ```
 
 允许的依赖：`daemon → core | sources | notifiers`，`cli → core`，`sources | notifiers → core`。**`core` 不依赖任何适配器。** CLI 不直接碰数据库和行情源，只通过控制面 HTTP 和 daemon 对话。
@@ -53,7 +53,7 @@ packages/cli         sa：命令行客户端 + 本地仪表盘服务（ui/ 下�
 
 ## 仪表盘
 
-`sa ui` 起一个本地服务（默认 `127.0.0.1:19480`）：提供静态页面，并把 `/api/*` 代理到控制面，**token 在服务端注入，浏览器拿不到**。代理校验 `Host`（防 DNS rebinding）、对写操作要求同源 `Origin`（防 CSRF），且只放行页面需要的路由，`/daemon/*` 不在其中。页面视觉规格见 [ui-design-spec.md](ui-design-spec.md)。
+`stockalert ui` 起一个本地服务（默认 `127.0.0.1:19480`）：提供静态页面，并把 `/api/*` 代理到控制面，**token 在服务端注入，浏览器拿不到**。代理校验 `Host`（防 DNS rebinding）、对写操作要求同源 `Origin`（防 CSRF），且只放行页面需要的路由，`/daemon/*` 不在其中。页面视觉规格见 [ui-design-spec.md](ui-design-spec.md)。
 
 ## 数据源分工
 

@@ -43,7 +43,7 @@ function describe(alert: AlertRow): string {
 
 export function buildProgram(ctx: CliContext): Command {
   const client = new ApiClient(ctx);
-  const program = new Command('sa')
+  const program = new Command('stockalert')
     .description('stock-alert command line client')
     .exitOverride()
     .configureOutput({

@@ -8,8 +8,7 @@
     "commander": "^15.0.0"
   },
   "bin": {
-    "stockalert": "./dist/main.js",
-    "sa": "./dist/main.js"
+    "stockalert": "./dist/main.js"
   },
   "scripts": {
     "build": "tsup"

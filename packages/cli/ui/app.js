@@ -204,7 +204,7 @@ function setBanner(offline) {
   const banner = $('#banner');
   banner.hidden = !offline;
   if (offline) {
-    banner.replaceChildren('连不上后台服务。在终端运行 ', h('code', { text: 'sa daemon start' }), ' 后，这里会自动恢复。');
+    banner.replaceChildren('连不上后台服务。在终端运行 ', h('code', { text: 'stockalert daemon start' }), ' 后，这里会自动恢复。');
   }
 }
 
@@ -435,7 +435,7 @@ function emptyBoard() {
     h('h2', { text: '还没有盯的股票' }),
     h('p', { text: '添加一个提醒价位，后台服务会在价格穿越时通知你。' }),
     h('button', { class: 'btn primary', type: 'button', text: '添加第一个提醒', onclick: () => openAdd() }),
-    h('p', { style: 'margin-top:16px' }, '也可以在终端运行 ', h('code', { text: 'sa add 600519 --at 1500 --direction up' })),
+    h('p', { style: 'margin-top:16px' }, '也可以在终端运行 ', h('code', { text: 'stockalert add 600519 --at 1500 --direction up' })),
   );
 }
 

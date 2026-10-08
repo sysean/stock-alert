@@ -110,7 +110,7 @@ it('rejects foreign Host headers (DNS rebinding) and cross-origin writes (CSRF)'
   expect(h.requests.some((r) => r.method === 'DELETE')).toBe(false);
 });
 
-it('sa ui starts the server, opens the browser and stops when asked', async () => {
+it('stockalert ui starts the server, opens the browser and stops when asked', async () => {
   const h = await harness();
   const opened: string[] = [];
   h.ctx.openUrl = (url) => void opened.push(url);

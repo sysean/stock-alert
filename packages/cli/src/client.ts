@@ -42,7 +42,7 @@ export function daemonTarget(ctx: CliContext): { base: string; token: string } |
     : { base: `http://127.0.0.1:${configuredPort(ctx)}`, token };
 }
 
-export const UNREACHABLE_HINT = 'daemon is not running. Start it with: sa daemon start';
+export const UNREACHABLE_HINT = 'daemon is not running. Start it with: stockalert daemon start';
 
 export class ApiClient {
   private readonly ctx: CliContext;
