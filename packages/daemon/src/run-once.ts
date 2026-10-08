@@ -46,12 +46,14 @@ export interface RunOnceResult {
   dispatchResults: DispatchResult[];
 }
 
-export function crossingTitle(
-  alert: Pick<Alert, 'code' | 'direction' | 'level'>,
-  name: string | undefined,
-): string {
-  const crossing = `${alert.direction === 'up' ? '向上穿越' : '向下穿越'} ${alert.level}`;
-  return name === undefined ? `${alert.code} ${crossing}` : `${name}（${alert.code}）${crossing}`;
+/** The stock's name (falling back to its code) is the headline of every alert message. */
+export function alertTitle(code: string, name: string | undefined): string {
+  return name ?? code;
+}
+
+/** One plain sentence: which way the price went, to which level, and a nudge. */
+export function alertBody(direction: 'up' | 'down', level: number): string {
+  return `${direction === 'up' ? '上涨' : '下跌'}到 ${level} 价位，请注意`;
 }
 
 function notificationFor(
@@ -61,13 +63,12 @@ function notificationFor(
   now: Date,
 ): AlertNotification {
   return {
-    title: crossingTitle(alert, quote.name),
-    body: `现价 ${quote.price}`,
+    title: alertTitle(alert.code, quote.name),
+    body: alertBody(alert.direction, alert.level),
     severity: 'alert',
     alertId: alert.id,
     eventId: event.id,
     code: alert.code,
-    ...(quote.name === undefined ? {} : { name: quote.name }),
     price: quote.price,
     level: alert.level,
     direction: alert.direction,

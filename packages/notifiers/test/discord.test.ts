@@ -44,24 +44,19 @@ class StubHttp implements HttpClient {
   }
 }
 
-describe('DiscordNotifier stock name', () => {
-  it('adds the stock name as the first field when present', async () => {
-    const http = new StubHttp({ status: 204 });
-    const notifier = new DiscordNotifier({ webhookUrl, http });
-    await notifier.send({ ...notification, name: '贵州茅台' });
-    const embed = (http.requests[0]?.body as { embeds: Array<{ fields: unknown[] }> }).embeds[0];
-    expect(embed?.fields[0]).toEqual({ name: 'Name', value: '贵州茅台' });
-    expect(embed?.fields[1]).toEqual({ name: 'Code', value: '600519.SH' });
-  });
-});
-
 describe('DiscordNotifier webhook transport', () => {
-  it('posts an embed with notification fields', async () => {
+  it('posts a plain embed: title, message, time and a direction colour', async () => {
     const http = new StubHttp({ status: 204 });
     const notifier = new DiscordNotifier({ webhookUrl, http });
 
     await expect(notifier.send(notification)).resolves.toEqual({ ok: true });
     expect(http.requests).toHaveLength(1);
+    expect(Object.keys((http.requests[0]?.body as { embeds: object[] }).embeds[0] ?? {}).sort()).toEqual([
+      'color',
+      'description',
+      'timestamp',
+      'title',
+    ]);
     expect(http.requests[0]).toEqual({
       url: webhookUrl,
       body: {
@@ -71,13 +66,6 @@ describe('DiscordNotifier webhook transport', () => {
             description: notification.body,
             timestamp: notification.firedAt,
             color: expect.any(Number),
-            fields: [
-              { name: 'Code', value: '600519.SH' },
-              { name: 'Price', value: '1501.2' },
-              { name: 'Level', value: '1500' },
-              { name: 'Direction', value: 'up' },
-              { name: 'Time', value: notification.firedAt },
-            ],
           }),
         ],
       },
@@ -181,12 +169,6 @@ describe('DiscordNotifier webhook transport', () => {
               title: notification.title,
               description: notification.body,
               timestamp: notification.firedAt,
-              fields: expect.arrayContaining([
-                { name: 'Code', value: '600519.SH' },
-                { name: 'Price', value: '1501.2' },
-                { name: 'Level', value: '1500' },
-                { name: 'Direction', value: 'up' },
-              ]),
             }),
           ],
         },

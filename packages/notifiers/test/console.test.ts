@@ -33,9 +33,3 @@ it('sends a readable notification through the injected sink', async () => {
 it('healthcheck always resolves', async () => {
   await expect(new ConsoleNotifier(() => {}).healthcheck()).resolves.toBeUndefined();
 });
-
-it('includes the stock name when present', async () => {
-  const output: string[] = [];
-  await new ConsoleNotifier((line) => output.push(line)).send({ ...notification, name: '贵州茅台' });
-  expect(output[0]).toContain('贵州茅台');
-});

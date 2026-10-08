@@ -3,13 +3,12 @@ import type { AlertNotification } from '@stock-alert/core';
 import { MacNotifier } from '../src/mac.js';
 
 const notification: AlertNotification = {
-  title: '贵州茅台（600519.SH）向上穿越 1500',
-  body: '现价 1501.2',
+  title: '贵州茅台',
+  body: '上涨到 1500 价位，请注意',
   severity: 'alert',
   alertId: 'a',
   eventId: 'e',
   code: '600519.SH',
-  name: '贵州茅台',
   price: 1501.2,
   level: 1500,
   direction: 'up',
@@ -26,7 +25,8 @@ it('shows a macOS notification through osascript, passing text as arguments (no 
   const script = args.filter((_, i) => args[i - 1] === '-e').join('\n');
   expect(script).toContain('display notification');
   expect(script).not.toContain('贵州茅台');
-  expect(args.slice(-3)).toEqual([notification.title, notification.body, '600519.SH']);
+  expect(args.slice(-2)).toEqual([notification.title, notification.body]);
+  expect(script).not.toContain('subtitle');
 });
 
 it('plays a sound for alerts but not for info messages', async () => {

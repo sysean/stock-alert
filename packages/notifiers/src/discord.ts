@@ -23,7 +23,6 @@ interface DiscordEmbed {
   description: string;
   timestamp: string;
   color: number;
-  fields: Array<{ name: string; value: string }>;
 }
 
 const defaultEnvironment = (): Record<string, string | undefined> => process.env;
@@ -62,14 +61,6 @@ function toEmbed(message: AlertNotification): DiscordEmbed {
     description: message.body,
     timestamp: message.firedAt,
     color: colorFor(message),
-    fields: [
-      ...(message.name === undefined ? [] : [{ name: 'Name', value: message.name }]),
-      { name: 'Code', value: message.code },
-      { name: 'Price', value: String(message.price) },
-      { name: 'Level', value: String(message.level) },
-      { name: 'Direction', value: message.direction },
-      { name: 'Time', value: message.firedAt },
-    ],
   };
 }
 

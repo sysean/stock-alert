@@ -137,7 +137,7 @@ it('batches distinct enabled alert codes in one market data request', async () =
   }
 });
 
-it('names the stock and the crossing in the fired notification', async () => {
+it('uses the stock name as the title and a one-line message as the body', async () => {
   const { deps, source, storage } = createDeps();
   try {
     const sent: AlertNotification[] = [];
@@ -147,9 +147,9 @@ it('names the stock and the crossing in the fired notification', async () => {
     source.setQuote({ ...quote(101, '2026-10-07T01:00:01.000Z'), name: '贵州茅台' });
     await runOnce(deps, new Date('2026-10-07T01:00:01.000Z'));
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ name: '贵州茅台', code: '600519.SH', price: 101, level: 100 });
-    expect(sent[0]?.title).toBe('贵州茅台（600519.SH）向上穿越 100');
-    expect(sent[0]?.body).toBe('现价 101');
+    expect(sent[0]).toMatchObject({ code: '600519.SH', price: 101, level: 100 });
+    expect(sent[0]?.title).toBe('贵州茅台');
+    expect(sent[0]?.body).toBe('上涨到 100 价位，请注意');
   } finally {
     storage.close();
   }
@@ -202,6 +202,24 @@ it('skips an alert deleted while an earlier alert was being notified, and still 
     expect(fired).toContain('alert-3');
     expect(fired).not.toContain('alert-2');
     expect(result.firedEventIds.length).toBe(fired.length);
+  } finally {
+    storage.close();
+  }
+});
+
+it('says it fell for a downward crossing and falls back to the code without a name', async () => {
+  const { deps, source, storage, alerts } = createDeps();
+  try {
+    alerts.update('alert-1', { direction: 'down', level: 100 });
+    const sent: AlertNotification[] = [];
+    deps.notifiers = [{ ...notifier, send: async (message) => (sent.push(message), { ok: true as const }) }];
+    source.setQuote(quote(101, '2026-10-07T01:00:00.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:00.000Z'));
+    source.setQuote(quote(99, '2026-10-07T01:00:01.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:01.000Z'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.title).toBe('600519.SH');
+    expect(sent[0]?.body).toBe('下跌到 100 价位，请注意');
   } finally {
     storage.close();
   }

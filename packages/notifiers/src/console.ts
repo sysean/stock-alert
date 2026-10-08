@@ -16,7 +16,7 @@ export class ConsoleNotifier implements Notifier {
   public async send(message: AlertNotification): Promise<{ ok: true }> {
     const direction = message.direction === 'up' ? 'up' : 'down';
     this.sink(
-      `[${message.severity}] ${message.title} ${message.name === undefined ? '' : `${message.name} `}${message.code} price=${message.price} level=${message.level} direction=${direction} firedAt=${message.firedAt}`,
+      `[${message.severity}] ${message.title} ${message.code} price=${message.price} level=${message.level} direction=${direction} firedAt=${message.firedAt}`,
     );
     return { ok: true };
   }

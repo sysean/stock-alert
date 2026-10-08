@@ -34,7 +34,7 @@ import { FailureMonitor } from './failure-monitor.js';
 import { Logger } from './logger.js';
 import { MarketCalendar, type TradeCalendarProvider } from './market-calendar.js';
 import { acquirePidfile, removePidfile } from './pidfile.js';
-import { crossingTitle, runOnce, type MarketDataBatch } from './run-once.js';
+import { alertBody, alertTitle, runOnce, type MarketDataBatch } from './run-once.js';
 import { PollScheduler } from './scheduler.js';
 
 export interface DaemonOptions {
@@ -416,14 +416,13 @@ export class Daemon {
     try {
       const results = await dispatchNotification(
         {
-          title: isChannelTest ? '测试通知' : `测试：${crossingTitle({ code, direction, level }, cached?.name)}`,
-          body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知，不是真实触发。现价 ${cached?.price ?? '未知'}`,
+          title: isChannelTest ? '测试通知' : `测试：${alertTitle(code, cached?.name)}`,
+          body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知：${alertBody(direction, level)}`,
           severity: 'info',
           alertId,
           eventId: event.id,
           code,
-          ...(cached?.name === undefined ? {} : { name: cached.name }),
-          price: cached?.price ?? 0,
+            price: cached?.price ?? 0,
           level,
           direction,
           firedAt: now.toISOString(),
