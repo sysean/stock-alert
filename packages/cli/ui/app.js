@@ -242,6 +242,19 @@ function ladderSignature(row) {
   return JSON.stringify([row.alerts.map((a) => [a.level, a.direction, a.enabled, a.state, a.reach]), row.nearest && row.nearest.alert.level, proximityOf(row)]);
 }
 
+// Static markup, no user data: a push-pin outline that fills in when pinned.
+const PIN_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M9.6 1.6l4.8 4.8-1.6.6-2.3 2.3.3 3-1 1-2.7-2.7-3.9 3.9-.7-.7 3.9-3.9L3.7 7.2l1-1 3 .3 2.3-2.3z"/></svg>';
+
+async function togglePin(code, pinned) {
+  await mutate(async () => {
+    if (!state.watchlist.some((w) => w.code === code)) {
+      await api('POST', '/watchlist', { code });
+    }
+    await api('PATCH', `/watchlist/${encodeURIComponent(code)}`, { pinned });
+  }, pinned ? `已置顶 ${code}` : `已取消置顶 ${code}`);
+}
+
 function createRow(code) {
   const name = h('span', { class: 'name' });
   const codeEl = h('span', { class: 'code', text: code });
@@ -264,6 +277,7 @@ function createRow(code) {
         renderBoard();
       },
     },
+    h('span', { class: 'pin-gutter', 'aria-hidden': 'true' }),
     h('span', { class: 'who' }, name, h('span', {}, codeEl, today)),
     h('span', { class: 'px' }, price, fresh),
     chg,
@@ -272,8 +286,10 @@ function createRow(code) {
     dev,
   );
   const detail = h('div', { class: 'detail', hidden: true });
-  const el = h('article', { class: 'row', 'data-code': code }, head, detail);
-  return { el, head, name, codeEl, today, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
+  const pin = h('button', { class: 'pin', type: 'button', 'aria-pressed': 'false', title: '置顶' });
+  pin.innerHTML = PIN_SVG;
+  const el = h('article', { class: 'row', 'data-code': code }, pin, head, detail);
+  return { el, pin, head, name, codeEl, today, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
 }
 
 function updateRow(parts, row, firedCounts) {
@@ -293,6 +309,11 @@ function updateRow(parts, row, firedCounts) {
   parts.chg.textContent = formatPct(row.changePct);
   parts.chg.className = `chg ${signClass(row.changePct)}`;
 
+  parts.el.dataset.pinned = row.pinned ? '1' : '0';
+  parts.pin.setAttribute('aria-pressed', String(row.pinned));
+  parts.pin.title = row.pinned ? '取消置顶' : '置顶';
+  parts.pin.setAttribute('aria-label', `${row.pinned ? '取消置顶' : '置顶'} ${row.name ?? row.code}`);
+  parts.pin.onclick = () => togglePin(row.code, !row.pinned);
   const prox = proximityOf(row);
   parts.el.dataset.prox = prox;
   const firedCount = firedCounts[row.code] ?? 0;
@@ -488,7 +509,7 @@ function boardColumns() {
   return h(
     'div',
     { class: 'cols', 'aria-hidden': 'true' },
-    ...['名称', '现价', '涨跌', '价位标尺', '最近价位', '偏差'].map((t) => h('span', { text: t })),
+    ...['', '名称', '现价', '涨跌', '价位标尺', '最近价位', '偏差'].map((t) => h('span', { text: t })),
   );
 }
 

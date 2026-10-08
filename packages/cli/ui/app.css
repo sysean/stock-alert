@@ -110,7 +110,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Board */
 .cols, .row-head {
-  display: grid; grid-template-columns: 188px 124px 84px minmax(0, 1fr) 112px 108px; gap: calc(var(--u) * 4); align-items: center;
+  display: grid; grid-template-columns: 22px 188px 124px 84px minmax(0, 1fr) 112px 108px; gap: calc(var(--u) * 4); align-items: center;
 }
 .cols { padding: calc(var(--u) * 2.5) calc(var(--u) * 3) calc(var(--u) * 2); font-size: 12px; color: var(--text-tertiary); border-bottom: 1px solid var(--rule); }
 .row { border-bottom: 1px solid var(--rule); position: relative; }
@@ -142,6 +142,14 @@ button, input, select { font: inherit; color: inherit; }
 .lvl-cell .sub, .dev-cell .sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-tertiary); }
 .dev-cell { font-weight: 600; }
 .dev-cell .near { color: var(--state-warning); }
+
+.pin { position: absolute; left: 8px; top: 21px; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-tertiary); cursor: pointer; opacity: .55; }
+.pin svg path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
+.row:hover .pin, .pin:focus-visible { opacity: 1; }
+.pin:hover { background: var(--surface-muted); color: var(--text-primary); }
+.pin[aria-pressed="true"] { color: var(--state-selected); opacity: 1; }
+.pin[aria-pressed="true"] svg path { fill: currentColor; }
+.row[data-pinned="1"] { background: linear-gradient(to right, color-mix(in srgb, var(--state-selected) 6%, transparent), transparent 40%); }
 
 /* Ladder: ticks are alert levels, the dark needle is the current price (setpoint / actual / deviation) */
 .ladder-host { display: block; min-width: 0; }
@@ -259,7 +267,8 @@ dialog h2 { margin: 0; font-size: 16px; }
   .mod, .mod.link { border-left: 0; border-top: 1px solid var(--rule); }
   .mod:first-child { border-top: 0; }
   .cols { display: none; }
-  .row-head {
+  .pin-gutter { display: none; }
+  .row-head { padding-left: 40px;
     grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "who px chg" "ladder ladder ladder" "lvl lvl dev"; gap: 6px 14px;
   }
   .row-head .who { grid-area: who; }

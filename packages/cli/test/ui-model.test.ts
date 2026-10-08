@@ -266,3 +266,25 @@ it('sorts stocks whose live levels are all unreachable today after the rest, wha
   expect(sortRows(rows, 'change').map((r) => r.code)).toEqual(['D', 'C', 'B', 'A']);
   expect(sortRows(rows, 'code').map((r) => r.code)).toEqual(['B', 'C', 'D', 'A']);
 });
+
+it('marks rows pinned from the watchlist', () => {
+  const rows = buildRows([{ code: 'A', pinned: true }, { code: 'B', pinned: false }, { code: 'C' }], [], []);
+  expect(rows.map((r: { code: string; pinned: boolean }) => [r.code, r.pinned])).toEqual([
+    ['A', true],
+    ['B', false],
+    ['C', false],
+  ]);
+});
+
+it('lists pinned stocks first, each group keeping the chosen order and the unreachable-last rule', () => {
+  const rows = [
+    row({ code: 'A', pinned: false, nearest: near(0.5), reach: 'reachable', changePct: 1 }),
+    row({ code: 'B', pinned: true, nearest: near(3), reach: 'reachable', changePct: 2 }),
+    row({ code: 'C', pinned: true, nearest: near(1), reach: 'unreachable', changePct: 3 }),
+    row({ code: 'D', pinned: false, nearest: near(2), reach: 'unreachable', changePct: 4 }),
+    row({ code: 'E', pinned: true, nearest: near(0.2), reach: 'reachable', changePct: 5 }),
+  ];
+  expect(sortRows(rows, 'proximity').map((r) => r.code)).toEqual(['E', 'B', 'C', 'A', 'D']);
+  expect(sortRows(rows, 'code').map((r) => r.code)).toEqual(['B', 'E', 'C', 'A', 'D']);
+  expect(sortRows(rows, 'change').map((r) => r.code)).toEqual(['E', 'B', 'C', 'A', 'D']);
+});

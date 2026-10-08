@@ -135,6 +135,7 @@ export function buildRows(watchlist, quotes, alerts, now = new Date()) {
     const live = liveAlerts(own);
     return {
       code,
+      pinned: watchlist.find((w) => w.code === code)?.pinned === true,
       name: quote?.name ?? null,
       price,
       prevClose: base.prevClose,
@@ -168,9 +169,12 @@ export function proximityOf(row) {
 }
 
 export function sortRows(rows, mode) {
-  const sorted = sortWithin(rows, mode);
-  // Stocks whose live levels cannot be touched today go after everything else, keeping the chosen order.
-  return [...sorted.filter((r) => r.reach !== 'unreachable'), ...sorted.filter((r) => r.reach === 'unreachable')];
+  // Pinned stocks come first; inside each group stocks whose live levels cannot be touched today go last.
+  const order = (group) => {
+    const sorted = sortWithin(group, mode);
+    return [...sorted.filter((r) => r.reach !== 'unreachable'), ...sorted.filter((r) => r.reach === 'unreachable')];
+  };
+  return [...order(rows.filter((r) => r.pinned === true)), ...order(rows.filter((r) => r.pinned !== true))];
 }
 
 function sortWithin(rows, mode) {
