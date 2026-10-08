@@ -77,6 +77,15 @@ export class EventRepository {
     return event;
   }
 
+  /** Deletes one event; its deliveries go with it (ON DELETE CASCADE). */
+  public delete(id: string): boolean {
+    return this.db.prepare('DELETE FROM events WHERE id = ?').run(id).changes > 0;
+  }
+
+  public deleteByKind(kind: AlertEventKind): number {
+    return this.db.prepare('DELETE FROM events WHERE kind = ?').run(kind).changes;
+  }
+
   public write(input: AlertEventInput): AlertEvent {
     return this.create(input);
   }

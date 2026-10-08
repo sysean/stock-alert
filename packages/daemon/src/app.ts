@@ -413,24 +413,29 @@ export class Daemon {
     const event = this.events.create({ code, kind: 'test', ts: now.toISOString() });
     const cached = this.quotes.get(code);
     const isChannelTest = code === 'test';
-    const results = await dispatchNotification(
-      {
-        title: isChannelTest ? '测试通知' : `测试：${crossingTitle({ code, direction, level }, cached?.name)}`,
-        body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知，不是真实触发。现价 ${cached?.price ?? '未知'}`,
-        severity: 'info',
-        alertId,
-        eventId: event.id,
-        code,
-        ...(cached?.name === undefined ? {} : { name: cached.name }),
-        price: cached?.price ?? 0,
-        level,
-        direction,
-        firedAt: now.toISOString(),
-      },
-      notifiers,
-      { repository: this.deliveries, sleep: this.options.sleep, clock: this.clock },
-    );
-    return { results };
+    try {
+      const results = await dispatchNotification(
+        {
+          title: isChannelTest ? '测试通知' : `测试：${crossingTitle({ code, direction, level }, cached?.name)}`,
+          body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知，不是真实触发。现价 ${cached?.price ?? '未知'}`,
+          severity: 'info',
+          alertId,
+          eventId: event.id,
+          code,
+          ...(cached?.name === undefined ? {} : { name: cached.name }),
+          price: cached?.price ?? 0,
+          level,
+          direction,
+          firedAt: now.toISOString(),
+        },
+        notifiers,
+        { repository: this.deliveries, sleep: this.options.sleep, clock: this.clock },
+      );
+      return { results };
+    } finally {
+      // Test sends are not history: the temporary event exists only so deliveries have a parent row.
+      this.events.delete(event.id);
+    }
   }
 
   private async createAlert(input: unknown): Promise<Alert> {

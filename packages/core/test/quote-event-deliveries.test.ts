@@ -161,3 +161,24 @@ it('upserts delivery attempts and lists all channels for an event', () => {
   expect(repository.listByEvent('missing-event')).toEqual([]);
   storage.close();
 });
+
+it('deletes events by id or kind, cascading to their deliveries', () => {
+  const storage = openStorage(':memory:');
+  try {
+    const events = new EventRepository(storage);
+    const deliveries = new DeliveriesRepository(storage);
+    const test = events.create({ code: 'test', kind: 'test', ts: '2026-10-07T00:00:00.000Z' });
+    const other = events.create({ code: 'test', kind: 'test', ts: '2026-10-07T00:00:01.000Z' });
+    const fired = events.create({ code: '600519.SH', kind: 'fired', ts: '2026-10-07T00:00:02.000Z' });
+    deliveries.upsert({ eventId: test.id, channel: 'console', status: 'sent', attempts: 1 });
+
+    expect(events.delete(test.id)).toBe(true);
+    expect(events.delete(test.id)).toBe(false);
+    expect(deliveries.listByEvent(test.id)).toEqual([]);
+    expect(events.deleteByKind('test')).toBe(1);
+    expect(events.listRecent(10).map((e) => e.id)).toEqual([fired.id]);
+    expect(other.id).not.toBe(fired.id);
+  } finally {
+    storage.close();
+  }
+});

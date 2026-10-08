@@ -406,3 +406,13 @@ it('exposes the daemon log, including poll failures, over /logs', async () => {
   const all = await call('GET', '/logs?limit=50');
   expect(all.body.map((e: { msg: string }) => e.msg)).toContain('daemon started');
 });
+
+it('does not keep test notifications in the event history', async () => {
+  const { call } = await boot();
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: '贵州茅台' });
+  const created = await call('POST', '/alerts', { code: '600519', level: 1500, direction: 'up' });
+  expect((await call('POST', `/alerts/${created.body.id}/test`)).status).toBe(200);
+  expect((await call('POST', '/channels/console/test')).status).toBe(200);
+  expect(lines).toHaveLength(2);
+  expect((await call('GET', '/events')).body).toEqual([]);
+});
