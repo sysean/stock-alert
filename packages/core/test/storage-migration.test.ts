@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { openStorage } from '../src/storage/index.js';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { openStorage, WatchlistRepository } from '../src/storage/index.js';
 
 const tableNames = [
   'symbols',
@@ -12,10 +16,10 @@ const tableNames = [
   'kv',
 ];
 
-it('opens an in-memory database and applies the initial migration', () => {
+it('opens an in-memory database and applies every migration', () => {
   const storage = openStorage(':memory:');
 
-  expect(storage.db.pragma('user_version', { simple: true })).toBe(1);
+  expect(storage.db.pragma('user_version', { simple: true })).toBe(2);
 
   const tables = storage.db
     .prepare(
@@ -42,6 +46,27 @@ it('does not recreate or fail the migration when opened again', () => {
       .prepare('SELECT value FROM kv WHERE key = ?')
       .get('trade_cal:20261007'),
   ).toEqual({ value: 'open' });
-  expect(storage.db.pragma('user_version', { simple: true })).toBe(1);
+  expect(storage.db.pragma('user_version', { simple: true })).toBe(2);
   storage.close();
+});
+
+it('upgrades an existing version-1 database without losing the watchlist', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stock-alert-migrate-'));
+  const path = join(dir, 'old.db');
+  try {
+    const old = new Database(path);
+    old.exec(readFileSync(new URL('../src/storage/migrations/001_init.sql', import.meta.url), 'utf8'));
+    old.pragma('user_version = 1');
+    old.prepare("INSERT INTO watchlist (code, added_at, note) VALUES ('600519.SH', '2026-10-07T00:00:00.000Z', NULL)").run();
+    old.close();
+
+    const storage = openStorage(path);
+    expect(storage.db.pragma('user_version', { simple: true })).toBe(2);
+    expect(new WatchlistRepository(storage).list()).toEqual([
+      { code: '600519.SH', addedAt: '2026-10-07T00:00:00.000Z', pinned: false },
+    ]);
+    storage.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

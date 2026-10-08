@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const migrationFiles = ['001_init.sql'] as const;
+const migrationFiles = ['001_init.sql', '002_watchlist_pinned.sql'] as const;
 
 export interface Storage {
   readonly db: Database.Database;
