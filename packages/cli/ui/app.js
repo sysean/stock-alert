@@ -343,6 +343,51 @@ function stateChip(a) {
   return h('span', { class: `chip ${a.state ?? ''}`, text: STATE[a.state] ?? a.state ?? '-' });
 }
 
+let editingNote = false;
+
+/** A note you can click to edit: Enter or clicking away saves, Esc cancels, an empty note removes it. */
+function noteCell(alert) {
+  const wrap = h('span', { class: 'note' });
+  const show = () => {
+    editingNote = false;
+    wrap.replaceChildren(
+      h('button', { type: 'button', class: `note-btn${alert.note ? '' : ' blank'}`, title: '点击修改备注', onclick: edit, text: alert.note || '添加备注' }),
+    );
+  };
+  const edit = () => {
+    editingNote = true;
+    const input = h('input', { class: 'note-input', value: alert.note ?? '', maxlength: '200', 'aria-label': '备注' });
+    let done = false;
+    const save = async () => {
+      if (done) return;
+      done = true;
+      const value = input.value.trim();
+      if (value === (alert.note ?? '')) {
+        show();
+        return;
+      }
+      editingNote = false;
+      await mutate(() => api('PATCH', `/alerts/${encodeURIComponent(alert.id)}`, { note: value }), value ? '已保存备注' : '已清除备注');
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        save();
+      } else if (event.key === 'Escape') {
+        event.stopPropagation();
+        done = true;
+        show();
+      }
+    });
+    input.addEventListener('blur', save);
+    wrap.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+  show();
+  return wrap;
+}
+
 const armedDeletes = new Map();
 function confirmButton(label, onConfirm, key) {
   const btn = h('button', { class: 'btn small danger', type: 'button', text: label });
@@ -397,7 +442,7 @@ function alertLine(a, price, row) {
     h('span', { class: 'dev', text: dev === null ? '-' : `${dev > 0 ? '+' : ''}${dev.toFixed(2)}%` }),
     h('span', { class: 'a-rep', text: REPEAT[a.repeat] ?? a.repeat }),
     h('span', { class: 'a-state' }, stateChip(a)),
-    h('span', { class: 'a-note muted', text: a.note ?? '' }),
+    h('span', { class: 'a-note' }, noteCell(a)),
     h('span', { class: 'a-toggle' }, switchFor(a)),
     h('span', { class: 'a-del' }, confirmButton('删除', () => removeAlert(a), `alert:${a.id}`)),
   );
@@ -513,7 +558,7 @@ function renderAlerts() {
         h('td', { text: REPEAT[a.repeat] ?? a.repeat }),
         h('td', {}, stateChip(a)),
         h('td', { class: 'muted', text: a.notifiers && a.notifiers.length ? a.notifiers.join('、') : '全部渠道' }),
-        h('td', { class: 'muted', text: a.note ?? '' }),
+        h('td', {}, noteCell(a)),
         h('td', {}, switchFor(a)),
         h('td', {}, confirmButton('删除', () => removeAlert(a), `alert:${a.id}`)),
       );
@@ -660,6 +705,8 @@ function refresh() {
 }
 
 async function doRefresh() {
+  // Re-rendering would throw away a note that is being typed.
+  if (editingNote) return;
   try {
     const [status, quotes, alerts, watchlist, channels, events] = await Promise.all([
       api('GET', '/status'),

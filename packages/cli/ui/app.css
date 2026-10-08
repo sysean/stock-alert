@@ -136,6 +136,7 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes tint-down { from { background: color-mix(in srgb, var(--price-down) 22%, transparent); } to { background: transparent; } }
 .lvl-cell { font-weight: 600; }
 .reach { font-size: 11px; font-weight: 600; margin-left: calc(var(--u) * 2); white-space: nowrap; }
+.sheet td .reach { margin-left: 0; }
 .reach.ok, .lvl-cell .sub.ok { color: var(--state-normal); font-weight: 600; }
 .reach.out, .lvl-cell .sub.out { color: var(--state-warning); font-weight: 600; }
 .lvl-cell .sub, .dev-cell .sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-tertiary); }
@@ -173,6 +174,11 @@ button, input, select { font: inherit; color: inherit; }
 .alert-line .lvl { font-weight: 700; font-size: 15px; }
 .alert-line .dev { font-weight: 600; }
 .muted { color: var(--text-tertiary); }
+.note { display: block; min-width: 0; }
+.note-btn { font: inherit; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; border-radius: var(--radius); padding: 2px 6px; margin: -2px -6px; color: var(--text-secondary); cursor: text; }
+.note-btn:hover { background: var(--surface-muted); }
+.note-btn.blank { color: var(--text-tertiary); font-size: 12px; }
+.note-input { width: 100%; height: 26px; padding: 0 6px; border: 1px solid var(--state-selected); border-radius: var(--radius); background: var(--bg-console); }
 .chip { display: inline-block; padding: 0 7px; border-radius: var(--radius); font-size: 12px; border: 1px solid var(--rule); color: var(--text-secondary); line-height: 18px; }
 .chip.armed { border-color: var(--state-normal); color: var(--state-normal); }
 .chip.fired { background: var(--state-critical); border-color: var(--state-critical); color: var(--on-solid); }
