@@ -154,3 +154,55 @@ it('names the stock and the crossing in the fired notification', async () => {
     storage.close();
   }
 });
+
+it('survives an alert being deleted while quotes are being fetched', async () => {
+  const { deps, source, storage, alerts, events } = createDeps();
+  try {
+    source.setQuote(quote(99, '2026-10-07T01:00:00.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:00.000Z'));
+    source.setQuote(quote(101, '2026-10-07T01:00:01.000Z'));
+    const slowSource = {
+      getQuotes: async (codes: string[]) => {
+        const result = await source.getQuotes(codes);
+        alerts.delete(alert.id);
+        return result;
+      },
+    };
+    await expect(
+      runOnce({ ...deps, marketData: slowSource }, new Date('2026-10-07T01:00:01.000Z')),
+    ).resolves.toMatchObject({ firedEventIds: [] });
+    expect(events.listRecent(10)).toEqual([]);
+  } finally {
+    storage.close();
+  }
+});
+
+it('skips an alert deleted while an earlier alert was being notified, and still handles the rest', async () => {
+  const { deps, source, storage, alerts, events } = createDeps();
+  try {
+    const second: Alert = { ...alert, id: 'alert-2', level: 100.5 };
+    const third: Alert = { ...alert, id: 'alert-3', code: '000001.SZ', level: 10 };
+    alerts.create(second);
+    alerts.create(third);
+    source.setQuotes([quote(99, 't0'), { ...quote(9, 't0'), code: '000001.SZ' }]);
+    await runOnce(deps, new Date('2026-10-07T01:00:00.000Z'));
+    source.setQuotes([quote(101, 't1'), { ...quote(11, 't1'), code: '000001.SZ' }]);
+    deps.notifiers = [
+      {
+        ...notifier,
+        send: async () => {
+          alerts.delete('alert-2');
+          return { ok: true as const };
+        },
+      },
+    ];
+    const result = await runOnce(deps, new Date('2026-10-07T01:00:01.000Z'));
+    const fired = events.listRecent(10).map((event) => event.alertId);
+    expect(fired).toContain(alert.id);
+    expect(fired).toContain('alert-3');
+    expect(fired).not.toContain('alert-2');
+    expect(result.firedEventIds.length).toBe(fired.length);
+  } finally {
+    storage.close();
+  }
+});

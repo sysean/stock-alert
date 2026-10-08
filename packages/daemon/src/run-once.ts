@@ -21,6 +21,7 @@ export interface RunOnceDependencies {
   marketData: MarketDataBatch;
   alerts: {
     list(): Alert[];
+    get(alertId: string): Alert | undefined;
     getState(alertId: string): StoredAlertState | undefined;
     saveState(alertId: string, state: AlertState): void;
   };
@@ -109,7 +110,13 @@ export async function runOnce(
   const firedEventIds: string[] = [];
   const dispatchResults: DispatchResult[] = [];
 
-  for (const alert of enabledAlerts) {
+  for (const snapshot of enabledAlerts) {
+    // Alerts can be edited or deleted while quotes are in flight or earlier alerts are being notified.
+    // This check and the writes below are synchronous, so nothing can slip in between them.
+    const alert = deps.alerts.get(snapshot.id);
+    if (alert === undefined || !alert.enabled) {
+      continue;
+    }
     const current = currentQuotes.get(alert.code);
     if (current === undefined) {
       throw new Error(`No quote returned for ${alert.code}`);
