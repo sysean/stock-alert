@@ -4,7 +4,7 @@
 
 ## 状态
 
-**MVP 已可用**（daemon + CLI 全链路通）。`pnpm test` 167 用例全绿，`tsc` 无错。
+**MVP 已可用**（daemon + CLI + 网页仪表盘全链路通）。`pnpm test` 228 用例全绿，`tsc` 无错。文档已齐（README、`docs/` 下的命令行 / 配置 / 架构 / UI 规格）。
 
 - T1–T27 全部完成。
 - 计划外但必需的两步（已做）：控制面支持实时 provider；`app.ts` 把配置/存储/数据源/通知/调度/控制面装配成 daemon，`main.ts` 为 `stockalertd` 入口（tsup 打包，迁移 SQL 复制到 `dist/migrations`）。
@@ -15,11 +15,9 @@
 
 ## 还没做
 
-- **T33 剩余**：`sa source test <code>`、`sa config get|set`（控制面没有对应端点，需要先定方案）。
-- **T35** e2e：`packages/daemon/test/e2e.test.ts`（目前 `app.test.ts` 已覆盖 add→穿越→通知，T35 可在其上补进程级用例）。
-- **T36** 文档：`architecture.md` / `cli-reference.md` / `config-reference.md` / README 快速上手。
-- **T37** 真实验收：需要 Discord 凭据（`DISCORD_WEBHOOK_URL`，或 `DISCORD_BOT_TOKEN`+`DISCORD_CHANNEL_ID`）写进 `~/.stock-alert/.env`，并在交易时段实测一次触发。
-- 分支 `wip/phase5-t25` 内容已并入 main，可删。
+- **T35 进程级 e2e**：`packages/daemon/test/app.test.ts` 已在进程内用真实控制面 + FakeSource + ConsoleNotifier 走完"添加提醒 → 穿越 → 通知 → 事件"，如需真进程级用例要先让 daemon 入口支持注入假行情源。
+- **T37 真实验收**：Discord 推送、mac 通知、真实穿越触发都已在真实环境跑通过一次（2026-10-08 `600127` 上穿 14.08）；还没做的是一个完整的"交易日全天"观察。
+- 分支 `wip/phase5-t25` 内容早已并入 main，可删。
 
 ## 使用
 
