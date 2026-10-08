@@ -17,6 +17,19 @@ export interface UiServer {
   close(): Promise<void>;
 }
 
+/** Lets `stockalert ui` tell its own dashboard apart from another program that holds the port. */
+const DASHBOARD_HEADER = 'x-stock-alert-ui';
+
+export async function probeDashboard(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) });
+    await response.arrayBuffer();
+    return response.headers.get(DASHBOARD_HEADER) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -34,6 +47,7 @@ function send(response: ServerResponse, status: number, body: string, type = 'ap
     'content-type': type,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    [DASHBOARD_HEADER]: '1',
   });
   response.end(body);
 }

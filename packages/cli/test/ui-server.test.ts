@@ -166,3 +166,41 @@ it('proxies the log list', async () => {
   const server = await boot(h);
   expect(await (await fetch(`${server.url}/api/logs?level=error`)).json()).toEqual([{ msg: 'poll failed' }]);
 });
+
+it('opens the browser at the running dashboard instead of failing when the port is taken', async () => {
+  const first = await harness();
+  const assets = await mkdtemp(join(tmpdir(), 'stock-alert-ui-'));
+  await writeFile(join(assets, 'index.html'), 'x');
+  const running = await startUiServer({ ctx: first.ctx, assetsDir: assets, port: 0 });
+  closers.push(running.close);
+
+  const h = await harness();
+  const opened: string[] = [];
+  h.ctx.openUrl = (url) => void opened.push(url);
+  h.ctx.uiAssetsDir = assets;
+  h.ctx.stopped = () => true;
+  expect(await run(['ui', '--port', String(running.port)], h.ctx)).toBe(0);
+  expect(opened).toEqual([`http://127.0.0.1:${running.port}`]);
+  expect(h.out.join('')).toContain('already running');
+
+  opened.length = 0;
+  expect(await run(['ui', '--port', String(running.port), '--no-open'], h.ctx)).toBe(0);
+  expect(opened).toEqual([]);
+});
+
+it('refuses to open the browser when the port is held by some other program', async () => {
+  const { createServer } = await import('node:http');
+  const foreign = createServer((_req, res) => res.end('hello'));
+  await new Promise<void>((resolve) => foreign.listen(0, '127.0.0.1', resolve));
+  closers.push(() => new Promise<void>((resolve) => foreign.close(() => resolve())));
+  const port = (foreign.address() as { port: number }).port;
+
+  const h = await harness();
+  const opened: string[] = [];
+  h.ctx.openUrl = (url) => void opened.push(url);
+  h.ctx.uiAssetsDir = await mkdtemp(join(tmpdir(), 'stock-alert-ui-'));
+  h.ctx.stopped = () => true;
+  expect(await run(['ui', '--port', String(port)], h.ctx)).toBe(1);
+  expect(h.err.join('')).toContain('in use by another program');
+  expect(opened).toEqual([]);
+});

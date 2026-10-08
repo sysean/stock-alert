@@ -2,7 +2,7 @@ import { Command, CommanderError } from 'commander';
 import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { ApiClient } from './client.js';
 import { normalizeCode } from '@stock-alert/core';
-import { startUiServer } from './ui-server.js';
+import { probeDashboard, startUiServer } from './ui-server.js';
 import { collectRows, renderLs } from './ls.js';
 import { renderTable } from './table.js';
 import type { AlertRow } from './types.js';
@@ -354,7 +354,24 @@ export function buildProgram(ctx: CliContext): Command {
       if (!Number.isInteger(port) || port < 0 || port > 65535) {
         throw usage('--port must be a valid port number');
       }
-      const server = await startUiServer({ ctx, assetsDir: ctx.uiAssetsDir, port });
+      let server: Awaited<ReturnType<typeof startUiServer>>;
+      try {
+        server = await startUiServer({ ctx, assetsDir: ctx.uiAssetsDir, port });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') {
+          throw error;
+        }
+        // Already running (for example in another terminal): just show it.
+        if (!(await probeDashboard(port))) {
+          throw new CliError(`port ${port} is in use by another program; try: stockalert ui --port <other port>`);
+        }
+        const url = `http://127.0.0.1:${port}`;
+        ctx.stdout(`dashboard already running at ${url}\n`);
+        if (options.open) {
+          ctx.openUrl?.(url);
+        }
+        return;
+      }
       ctx.stdout(`dashboard running at ${server.url} (Ctrl-C to stop)\n`);
       if (options.open) {
         ctx.openUrl?.(server.url);
