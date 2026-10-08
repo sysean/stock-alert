@@ -2,6 +2,7 @@ import {
   buildRows,
   deviationPct,
   filterRows,
+  firedTodayByCode,
   formatLogFields,
   formatPct,
   positionPct,
@@ -150,9 +151,9 @@ function renderRail(rows) {
   $('#near-count').textContent = String(summary.nearCount);
   $('#mod-near').dataset.state = summary.nearCount > 0 ? 'warning' : 'idle';
 
-  $('#fired-count').textContent = String(summary.recentFires.length);
-  $('#mod-fired').dataset.state = summary.recentFires.length > 0 ? 'critical' : 'idle';
-  const latest = summary.recentFires[0];
+  $('#fired-count').textContent = String(summary.todayFires.length);
+  $('#mod-fired').dataset.state = summary.todayFires.length > 0 ? 'critical' : 'idle';
+  const latest = summary.todayFires[0];
   if (latest) {
     const name = state.quotes.find((q) => q.code === latest.code)?.name ?? latest.code;
     $('#fired-note').textContent = `最近：${name} ${latest.direction ? dirArrow(latest.direction) : ''}${latest.level ?? ''}`;
@@ -223,7 +224,7 @@ function ladderSignature(row) {
 function createRow(code) {
   const name = h('span', { class: 'name' });
   const codeEl = h('span', { class: 'code', text: code });
-  const tag = h('span', { class: 'tag critical', text: '已触发', hidden: true });
+  const today = h('span', { class: 'today', hidden: true });
   const price = h('span', { class: 'price' });
   const fresh = h('span', { class: 'fresh' });
   const chg = h('span', { class: 'chg' });
@@ -242,7 +243,7 @@ function createRow(code) {
         renderBoard();
       },
     },
-    h('span', { class: 'who' }, name, h('span', {}, codeEl, tag)),
+    h('span', { class: 'who' }, name, h('span', {}, codeEl, today)),
     h('span', { class: 'px' }, price, fresh),
     chg,
     ladderHost,
@@ -251,10 +252,10 @@ function createRow(code) {
   );
   const detail = h('div', { class: 'detail', hidden: true });
   const el = h('article', { class: 'row', 'data-code': code }, head, detail);
-  return { el, head, name, codeEl, tag, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
+  return { el, head, name, codeEl, today, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
 }
 
-function updateRow(parts, row, firedCodes) {
+function updateRow(parts, row, firedCounts) {
   parts.name.textContent = row.name ?? row.code;
   parts.codeEl.hidden = row.name === null;
   const previous = state.lastPrices.get(row.code);
@@ -271,11 +272,11 @@ function updateRow(parts, row, firedCodes) {
   parts.chg.textContent = formatPct(row.changePct);
   parts.chg.className = `chg ${signClass(row.changePct)}`;
 
-  const fired = firedCodes.has(row.code);
   const prox = proximityOf(row);
   parts.el.dataset.prox = prox;
-  parts.el.dataset.fired = fired ? '1' : '0';
-  parts.tag.hidden = !fired;
+  const firedCount = firedCounts[row.code] ?? 0;
+  parts.today.hidden = firedCount === 0;
+  parts.today.textContent = firedCount === 0 ? '' : `今日触发 ${firedCount} 次`;
 
   if (row.nearest) {
     const a = row.nearest.alert;
@@ -422,7 +423,7 @@ function boardColumns() {
 function renderBoard() {
   const panel = $('#panel-board');
   const all = buildRows(state.watchlist, state.quotes, state.alerts);
-  const firedCodes = new Set(summarize(all, state.events, new Date()).recentFires.map((e) => e.code));
+  const firedCounts = firedTodayByCode(state.events, new Date());
   renderRail(all);
   if (all.length === 0) {
     rowParts.clear();
@@ -450,7 +451,7 @@ function renderBoard() {
       parts = createRow(row.code);
       rowParts.set(row.code, parts);
     }
-    updateRow(parts, row, firedCodes);
+    updateRow(parts, row, firedCounts);
     const anchor = panel.children[index + 1] ?? null;
     if (anchor !== parts.el) panel.insertBefore(parts.el, anchor);
   });

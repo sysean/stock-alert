@@ -116,15 +116,13 @@ button, input, select { font: inherit; color: inherit; }
 .row { border-bottom: 1px solid var(--rule); position: relative; }
 .row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: transparent; }
 .row[data-prox="near"]::before { background: var(--state-warning); }
-.row[data-fired="1"]::before { background: var(--state-critical); }
 .row[data-open="1"]::before { background: var(--state-selected); }
 .row-head { width: 100%; padding: calc(var(--u) * 3.5) calc(var(--u) * 3); background: transparent; border: 0; text-align: left; cursor: pointer; }
 .row-head:hover { background: var(--surface-panel); }
 .who { min-width: 0; }
 .who .name { display: block; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who .code { font-size: 12px; color: var(--text-tertiary); }
-.who .tag { font-size: 11px; margin-left: calc(var(--u) * 2); padding: 0 5px; border-radius: var(--radius); font-weight: 600; }
-.tag.critical { background: var(--state-critical); color: var(--on-solid); }
+.who .today { font-size: 12px; margin-left: calc(var(--u) * 2); color: var(--text-secondary); font-weight: 600; }
 .px .price { display: block; font-size: 20px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; padding: 0 2px; margin: 0 -2px; }
 .px .fresh { font-size: 11px; color: var(--text-tertiary); }
 .px .fresh.stale { color: var(--state-warning); font-weight: 600; }

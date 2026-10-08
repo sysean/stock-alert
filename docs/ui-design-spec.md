@@ -29,7 +29,7 @@ Why this aesthetic: the product is a monitor. The page should stay calm and grey
 ## Semantics
 
 - "Near trigger" = nearest live level within 1% of the price (amber rail + label).
-- "Fired" = a `fired` event in the last 24h (red rail + label); errors show in the alarm rail.
+- "Fired" is a count, not an alarm state: rows show a neutral "今日触发 N 次" (events since local midnight) with no colour rail; the alarm rail's "今日触发" counter carries the red accent. Errors also show in the alarm rail.
 - Colour is never the only signal: every state also has a text label.
 - Up/down price colours follow the A-share convention (red up, green down) and always come with a sign; they are not alarm colours.
 

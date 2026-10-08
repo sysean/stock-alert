@@ -171,3 +171,29 @@ it('formats the extra fields of a log entry as key=value pairs', () => {
   expect(formatLogFields({ ts: 't', level: 'info', msg: 'x' })).toBe('');
   expect(formatLogFields({ ts: 't', level: 'info', msg: 'x', n: 3, nested: { a: 1 } })).toBe('n=3 nested={"a":1}');
 });
+
+import { firedTodayByCode } from '../ui/model.js';
+
+it('counts fired events per stock for the local calendar day only', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  const at = (d: number, h: number) => new Date(2026, 9, d, h, 0, 0).toISOString();
+  const events = [
+    { kind: 'fired', code: 'A', ts: at(8, 9) },
+    { kind: 'fired', code: 'A', ts: at(8, 9) },
+    { kind: 'fired', code: 'B', ts: at(8, 0) },
+    { kind: 'fired', code: 'A', ts: at(7, 23) },
+    { kind: 'error', code: 'system', ts: at(8, 9) },
+    { kind: 'test', code: 'A', ts: at(8, 9) },
+  ];
+  expect(firedTodayByCode(events, now)).toEqual({ A: 2, B: 1 });
+  expect(firedTodayByCode([], now)).toEqual({});
+});
+
+it('summarize reports the fires of today, not of the last 24 hours', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  const events = [
+    { kind: 'fired', code: 'A', ts: new Date(2026, 9, 8, 9, 0, 0).toISOString() },
+    { kind: 'fired', code: 'A', ts: new Date(2026, 9, 7, 23, 0, 0).toISOString() },
+  ];
+  expect(summarize([], events, now).todayFires).toHaveLength(1);
+});

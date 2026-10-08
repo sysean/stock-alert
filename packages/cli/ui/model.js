@@ -137,10 +137,24 @@ export function filterRows(rows, query) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const startOfDay = (now) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+const firedToday = (events, now) =>
+  events.filter((e) => e.kind === 'fired' && new Date(e.ts).getTime() >= startOfDay(now));
+
+/** How many times each stock's alerts fired since local midnight. */
+export function firedTodayByCode(events, now) {
+  const counts = {};
+  for (const e of firedToday(events, now)) {
+    counts[e.code] = (counts[e.code] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function summarize(rows, events, now) {
   const recent = events.filter((e) => now.getTime() - new Date(e.ts).getTime() <= DAY_MS);
   return {
     nearCount: rows.filter((r) => proximityOf(r) === 'near').length,
+    todayFires: firedToday(events, now),
     recentFires: recent.filter((e) => e.kind === 'fired'),
     recentErrors: recent.filter((e) => e.kind === 'error'),
   };
