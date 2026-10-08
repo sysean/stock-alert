@@ -52,8 +52,10 @@ export function alertTitle(code: string, name: string | undefined): string {
 }
 
 /** One plain sentence: which way the price went, to which level, and a nudge. */
-export function alertBody(direction: 'up' | 'down', level: number): string {
-  return `${direction === 'up' ? '上涨' : '下跌'}到 ${level} 价位，请注意`;
+export function alertBody(direction: 'up' | 'down', level: number, note?: string): string {
+  const base = `${direction === 'up' ? '上涨' : '下跌'}到 ${level} 价位，请注意`;
+  const trimmed = note?.trim();
+  return trimmed === undefined || trimmed === '' ? base : `${base}。备注：${trimmed}`;
 }
 
 function notificationFor(
@@ -64,7 +66,7 @@ function notificationFor(
 ): AlertNotification {
   return {
     title: alertTitle(alert.code, quote.name),
-    body: alertBody(alert.direction, alert.level),
+    body: alertBody(alert.direction, alert.level, alert.note),
     severity: 'alert',
     alertId: alert.id,
     eventId: event.id,

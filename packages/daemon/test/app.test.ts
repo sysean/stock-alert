@@ -421,3 +421,46 @@ it('does not keep test notifications in the event history', async () => {
   expect(lines).toHaveLength(2);
   expect((await call('GET', '/events')).body).toEqual([]);
 });
+
+it('edits and clears an alert note, and puts the note in the test notification', async () => {
+  const shown: string[][] = [];
+  daemon = createDaemon({
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    platform: 'darwin',
+    macExec: async (_file, args) => void shown.push(args),
+    autoSchedule: false,
+    pid: 21,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://127.0.0.1:${daemon!.port}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    return { status: res.status, body: text === '' ? undefined : JSON.parse(text) };
+  };
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: '贵州茅台' });
+  const created = await call('POST', '/alerts', { code: '600519', level: 1500, direction: 'up', note: '旧备注' });
+  const id = created.body.id as string;
+
+  const edited = await call('PATCH', `/alerts/${id}`, { note: '  破前高  ' });
+  expect(edited.body.note).toBe('破前高');
+  expect((await call('GET', '/alerts')).body[0].note).toBe('破前高');
+
+  expect((await call('POST', `/alerts/${id}/test`)).status).toBe(200);
+  expect(shown[0]?.join(' ')).toContain('备注：破前高');
+
+  const cleared = await call('PATCH', `/alerts/${id}`, { note: '' });
+  expect(cleared.body.note).toBeUndefined();
+  expect((await call('GET', '/alerts')).body[0].note).toBeUndefined();
+  expect((await call('PATCH', `/alerts/${id}`, { note: 5 })).status).toBe(400);
+  await call('POST', `/alerts/${id}/test`);
+  expect(shown[1]?.join(' ')).not.toContain('备注');
+});

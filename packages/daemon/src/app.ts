@@ -348,7 +348,7 @@ export class Daemon {
         if (alert === undefined) {
           throw new ControlPlaneError(404, `alert not found: ${id}`);
         }
-        return this.sendTest(this.notifiers, alert.code, alert.level, alert.direction, id);
+        return this.sendTest(this.notifiers, alert.code, alert.level, alert.direction, id, alert.note);
       },
       onChannelTest: async (id) => {
         const notifier = this.notifiers.find((n) => n.id === id);
@@ -408,6 +408,7 @@ export class Daemon {
     level: number,
     direction: 'up' | 'down',
     alertId: string,
+    note?: string,
   ): Promise<unknown> {
     const now = this.clock.now();
     const event = this.events.create({ code, kind: 'test', ts: now.toISOString() });
@@ -417,7 +418,7 @@ export class Daemon {
       const results = await dispatchNotification(
         {
           title: isChannelTest ? '测试通知' : `测试：${alertTitle(code, cached?.name)}`,
-          body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知：${alertBody(direction, level)}`,
+          body: isChannelTest ? 'stock-alert 渠道测试' : `这是测试通知：${alertBody(direction, level, note)}`,
           severity: 'info',
           alertId,
           eventId: event.id,
@@ -450,7 +451,7 @@ export class Daemon {
       rearmPct: this.parseNumber(input.rearmPct, 'rearmPct', 0.3),
       cooldownSec: this.parseNumber(input.cooldownSec, 'cooldownSec', 900),
       notifiers: this.parseNotifiers(input.notifiers),
-      ...(typeof input.note === 'string' ? { note: input.note } : {}),
+      ...(typeof input.note === 'string' && input.note.trim() !== '' ? { note: input.note.trim() } : {}),
       enabled: input.enabled === false ? false : true,
       createdAt: this.clock.now().toISOString(),
     };
@@ -597,9 +598,19 @@ export class Daemon {
         ? {}
         : { cooldownSec: this.parseNumber(patch.cooldownSec, 'cooldownSec', 0) }),
       ...(patch.notifiers === undefined ? {} : { notifiers: this.parseNotifiers(patch.notifiers) }),
-      ...(typeof patch.note === 'string' ? { note: patch.note } : {}),
       ...(typeof patch.enabled === 'boolean' ? { enabled: patch.enabled } : {}),
     };
+    if (patch.note !== undefined) {
+      if (patch.note !== null && typeof patch.note !== 'string') {
+        throw bad('note must be a string');
+      }
+      const trimmed = typeof patch.note === 'string' ? patch.note.trim() : '';
+      if (trimmed === '') {
+        delete next.note;
+      } else {
+        next.note = trimmed;
+      }
+    }
     this.alerts.update(next);
     return next;
   }

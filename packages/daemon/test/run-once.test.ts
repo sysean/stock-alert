@@ -224,3 +224,26 @@ it('says it fell for a downward crossing and falls back to the code without a na
     storage.close();
   }
 });
+
+it('appends the alert note to the message, ignoring an empty one', async () => {
+  const { deps, source, storage, alerts } = createDeps();
+  try {
+    const sent: AlertNotification[] = [];
+    deps.notifiers = [{ ...notifier, send: async (message) => (sent.push(message), { ok: true as const }) }];
+    alerts.update('alert-1', { note: '  破前高  ' });
+    source.setQuote(quote(99, '2026-10-07T01:00:00.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:00.000Z'));
+    source.setQuote(quote(101, '2026-10-07T01:00:01.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:01.000Z'));
+    expect(sent[0]?.body).toBe('上涨到 100 价位，请注意。备注：破前高');
+
+    alerts.update('alert-1', { note: '   ' });
+    source.setQuote(quote(98, '2026-10-07T01:00:02.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:02.000Z'));
+    source.setQuote(quote(101, '2026-10-07T01:00:03.000Z'));
+    await runOnce(deps, new Date('2026-10-07T01:00:03.000Z'));
+    expect(sent[1]?.body).toBe('上涨到 100 价位，请注意');
+  } finally {
+    storage.close();
+  }
+});
