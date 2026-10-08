@@ -16,6 +16,7 @@ function formatDuration(seconds: number): string {
   return h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
 }
 
+const SETTINGS = ['pollIntervalSec'];
 const AUTOSTART_COMMANDS = ['add', 'ls', 'watch', 'ui'];
 const DIRECTIONS = ['up', 'down'];
 const REPEATS = ['once', 'rearm', 'every'];
@@ -365,6 +366,74 @@ export function buildProgram(ctx: CliContext): Command {
       } finally {
         await server.close();
       }
+    });
+
+  program
+    .command('source')
+    .description('check market data sources')
+    .command('test')
+    .description('look up a stock code the way the daemon does when adding an alert')
+    .argument('<code>', 'stock code, e.g. 600519')
+    .option('--json', 'machine-readable output')
+    .action(async (code: string, options: { json?: boolean }) => {
+      const found = await client.request<{
+        code: string;
+        name: string;
+        price?: number;
+        prevClose?: number;
+      }>('GET', `/symbols/${encodeURIComponent(code)}`);
+      if (options.json === true) {
+        ctx.stdout(`${JSON.stringify(found)}\n`);
+        return;
+      }
+      const change =
+        found.price === undefined || found.prevClose === undefined || found.prevClose === 0
+          ? undefined
+          : ((found.price - found.prevClose) / found.prevClose) * 100;
+      ctx.stdout(
+        [
+          `${found.name}  ${found.code}`,
+          found.price === undefined
+            ? 'price      (no quote right now)'
+            : `price      ${found.price}${change === undefined ? '' : `  ${change >= 0 ? '+' : ''}${change.toFixed(2)}%`}`,
+          '',
+        ].join('\n'),
+      );
+    });
+
+  const config = program.command('config').description('read or change daemon settings');
+  config
+    .command('get')
+    .description('show live settings')
+    .argument('[key]', 'setting name')
+    .action(async (key?: string) => {
+      if (key !== undefined && !SETTINGS.includes(key)) {
+        throw usage(`unknown setting: ${key} (available: ${SETTINGS.join(', ')})`);
+      }
+      const status = await client.request<Record<string, unknown>>('GET', '/status');
+      if (key !== undefined) {
+        ctx.stdout(`${String(status[key])}\n`);
+        return;
+      }
+      ctx.stdout(`${SETTINGS.map((name) => `${name}=${String(status[name])}`).join('\n')}\n`);
+    });
+  config
+    .command('set')
+    .description('change a setting on the running daemon (kept across restarts)')
+    .argument('<key>', 'setting name')
+    .argument('<value>', 'new value')
+    .action(async (key: string, value: string) => {
+      if (!SETTINGS.includes(key)) {
+        throw usage(`unknown setting: ${key} (available: ${SETTINGS.join(', ')})`);
+      }
+      const seconds = Number(value);
+      if (!Number.isInteger(seconds)) {
+        throw usage(`${key} must be a whole number of seconds`);
+      }
+      const result = await client.request<{ pollIntervalSec: number }>('PATCH', '/settings', {
+        pollIntervalSec: seconds,
+      });
+      ctx.stdout(`${key}=${result.pollIntervalSec}\n`);
     });
 
   program
