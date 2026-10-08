@@ -377,3 +377,19 @@ it('symbol lookup falls back to the quote source when tushare is unavailable', a
   source.setQuotes([]);
   expect((await call('/symbols/600519')).status).toBe(404);
 });
+
+it('changes the poll interval at runtime, validates it, and keeps it across restarts', async () => {
+  const { call } = await boot();
+  expect((await call('GET', '/status')).body.pollIntervalSec).toBe(30);
+  expect((await call('PATCH', '/settings', { pollIntervalSec: 20 })).body).toEqual({ pollIntervalSec: 20 });
+  expect((await call('GET', '/status')).body.pollIntervalSec).toBe(20);
+  for (const bad of [3, 5000, 12.5, '20', null]) {
+    expect((await call('PATCH', '/settings', { pollIntervalSec: bad })).status).toBe(400);
+  }
+  expect((await call('PATCH', '/settings', {})).status).toBe(400);
+  expect((await call('GET', '/status')).body.pollIntervalSec).toBe(20);
+
+  await daemon!.stop();
+  const again = await boot();
+  expect((await again.call('GET', '/status')).body.pollIntervalSec).toBe(20);
+});

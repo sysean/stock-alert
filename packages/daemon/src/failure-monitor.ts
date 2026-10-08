@@ -19,12 +19,19 @@ const SYSTEM_CODE = 'system';
 export class FailureMonitor {
   private readonly options: FailureMonitorOptions;
 
+  private pollIntervalSec: number;
+
   private consecutive = 0;
 
   private streak = 0;
 
   public constructor(options: FailureMonitorOptions) {
     this.options = options;
+    this.pollIntervalSec = options.pollIntervalSec;
+  }
+
+  public setPollInterval(seconds: number): void {
+    this.pollIntervalSec = seconds;
   }
 
   public recordSuccess(): void {
@@ -46,7 +53,7 @@ export class FailureMonitor {
     });
 
     const delayMs = Math.min(
-      this.options.pollIntervalSec * 1000 * 2 ** (this.consecutive - 1),
+      this.pollIntervalSec * 1000 * 2 ** (this.consecutive - 1),
       this.options.maxDelayMs ?? 300_000,
     );
 

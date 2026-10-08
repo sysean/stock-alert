@@ -26,7 +26,7 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 // The dashboard only needs these daemon routes; everything else (shutdown, reload, ...) stays CLI-only.
-const PROXY_PREFIXES = ['health', 'status', 'quotes', 'watchlist', 'alerts', 'events', 'channels', 'symbols'];
+const PROXY_PREFIXES = ['health', 'status', 'quotes', 'watchlist', 'alerts', 'events', 'channels', 'symbols', 'settings'];
 const PROXY_METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
 
 function send(response: ServerResponse, status: number, body: string, type = 'application/json'): void {

@@ -81,3 +81,9 @@ it('keeps recording the failure when the notification itself fails', async () =>
     delayMs: 10_000,
   });
 });
+
+it('uses the updated poll interval as the backoff base', async () => {
+  const { monitor } = build(1000);
+  monitor.setPollInterval(30);
+  expect((await monitor.recordFailure(new Error('down'), now)).delayMs).toBe(30_000);
+});

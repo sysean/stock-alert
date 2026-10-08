@@ -141,3 +141,21 @@ it('proxies symbol lookups for the add dialog', async () => {
   const server = await boot(h);
   expect(await (await fetch(`${server.url}/api/symbols/600519`)).json()).toMatchObject({ name: '贵州茅台' });
 });
+
+it('proxies settings changes with a same-origin PATCH only', async () => {
+  const h = await harness();
+  h.routes.set('PATCH /settings', { body: { pollIntervalSec: 20 } });
+  const server = await boot(h);
+  const ok = await fetch(`${server.url}/api/settings`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', origin: server.url },
+    body: JSON.stringify({ pollIntervalSec: 20 }),
+  });
+  expect(await ok.json()).toEqual({ pollIntervalSec: 20 });
+  const foreign = await fetch(`${server.url}/api/settings`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', origin: 'http://evil.example' },
+    body: '{}',
+  });
+  expect(foreign.status).toBe(403);
+});

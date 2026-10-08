@@ -340,3 +340,38 @@ it('serves symbol lookups through onLookupSymbol and 501s without it', async () 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('routes PATCH /settings to onUpdateSettings and 501s without it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-settings-'));
+  const storage = openStorage(':memory:');
+  const base: ControlPlaneDeps = {
+    status: { uptime: 0, pid: 1, pollIntervalSec: 30, marketOpen: false, counts: { watchlist: 0, alerts: 0 } },
+    quotes: [],
+    watchlist: new WatchlistRepository(storage),
+    alerts: [],
+    events: { listRecent: () => [] },
+    channels: [],
+  };
+  const received: unknown[] = [];
+  const withSettings = new ControlPlaneServer(
+    { ...base, onUpdateSettings: (body) => (received.push(body), { pollIntervalSec: 20 }) },
+    { tokenFile: join(directory, 'a'), port: 0 },
+  );
+  const without = new ControlPlaneServer(base, { tokenFile: join(directory, 'b'), port: 0 });
+  openServers.push(withSettings, without);
+  try {
+    const port = await listen(withSettings);
+    expect(
+      await httpRequest(port, '/settings', { method: 'PATCH', token: withSettings.token, body: { pollIntervalSec: 20 } }),
+    ).toEqual({ status: 200, body: { pollIntervalSec: 20 } });
+    expect(received).toEqual([{ pollIntervalSec: 20 }]);
+    expect(await httpRequest(port, '/settings', { token: withSettings.token })).toMatchObject({ status: 405 });
+    const port2 = await listen(without);
+    expect(
+      await httpRequest(port2, '/settings', { method: 'PATCH', token: without.token, body: {} }),
+    ).toMatchObject({ status: 501 });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

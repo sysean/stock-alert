@@ -75,6 +75,9 @@ button, input, select { font: inherit; color: inherit; }
 }
 .banner code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.18); padding: 1px 5px; border-radius: var(--radius); }
 
+.interval select { height: 26px; padding: 0 6px; font-size: 13px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface-panel); cursor: pointer; }
+.interval select:disabled { opacity: .55; cursor: default; }
+
 /* Alarm rail */
 .rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--rule); background: var(--surface-panel); border-radius: var(--radius); }
 .mod { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "label label" "value note"; align-items: baseline; gap: 2px calc(var(--u) * 3); padding: calc(var(--u) * 3) calc(var(--u) * 4); border-left: 1px solid var(--rule); min-width: 0; }

@@ -147,3 +147,23 @@ it('uses the delay returned by onError and stops when asked', async () => {
   await timers.fire();
   expect(onSuccess).toHaveBeenCalledTimes(1);
 });
+
+it('applies a new poll interval immediately while the market is open, but never shortens the idle check', async () => {
+  const open = { value: true };
+  const { scheduler, timers } = build(open);
+  scheduler.start();
+  await timers.fire();
+  expect(timers.pending()?.ms).toBe(10_000);
+  scheduler.setPollInterval(20);
+  expect(timers.pending()?.ms).toBe(20_000);
+
+  open.value = false;
+  await timers.fire();
+  expect(timers.pending()?.ms).toBe(60_000);
+  scheduler.setPollInterval(30);
+  expect(timers.pending()?.ms).toBe(60_000);
+
+  open.value = true;
+  await timers.fire();
+  expect(timers.pending()?.ms).toBe(30_000);
+});

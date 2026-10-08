@@ -13,6 +13,17 @@
     <div class="vitals">
       <span class="vital"><span class="lamp" id="lamp"></span><span id="v-daemon">连接中</span></span>
       <span class="vital" id="v-market"></span>
+      <label class="vital interval" title="交易时段内每隔多久取一次行情并判断是否触发">
+        <span>检查间隔</span>
+        <select id="interval" aria-label="检查间隔">
+          <option value="10">10 秒</option>
+          <option value="20">20 秒</option>
+          <option value="30">30 秒</option>
+          <option value="40">40 秒</option>
+          <option value="50">50 秒</option>
+          <option value="60">60 秒</option>
+        </select>
+      </label>
       <span class="vital" id="v-refresh"></span>
     </div>
     <button class="btn primary" id="open-add" type="button" title="快捷键 N">添加提醒</button>

@@ -60,6 +60,9 @@ export interface DaemonOptions {
   reloadConfig?: () => Promise<DaemonConfig>;
 }
 
+export const MIN_POLL_SEC = 5;
+export const MAX_POLL_SEC = 3600;
+const POLL_KEY = 'poll_interval_sec';
 const REPEATS = ['once', 'rearm', 'every'] as const;
 const DIRECTIONS = ['up', 'down'] as const;
 
@@ -124,6 +127,8 @@ export class Daemon {
 
   private readonly storage;
 
+  private readonly kv: KvRepository;
+
   private readonly alerts;
 
   private readonly quotes;
@@ -177,6 +182,8 @@ export class Daemon {
     this.notifiers = buildNotifiers(this.config, options.consoleSink, this.macOptions());
 
     const kv = new KvRepository(this.storage);
+    this.kv = kv;
+    this.applySavedInterval();
     this.symbols = options.symbols;
     if (options.marketData !== undefined) {
       this.marketData = options.marketData;
@@ -328,6 +335,7 @@ export class Daemon {
       onCreateAlert: (input) => this.createAlert(input),
       onUpdateAlert: (id, patch) => this.updateAlert(id, patch),
       onLookupSymbol: (code) => this.lookupSymbol(code),
+      onUpdateSettings: (body) => this.updateSettings(body),
       onDeleteAlert: (id) => {
         if (!this.alerts.delete(id)) {
           throw new ControlPlaneError(404, `alert not found: ${id}`);
@@ -353,6 +361,7 @@ export class Daemon {
           return;
         }
         this.config = await this.options.reloadConfig();
+        this.applySavedInterval();
         this.notifiers = buildNotifiers(this.config, this.options.consoleSink, this.macOptions());
         this.logger.info('config reloaded (notifiers rebuilt; restart to change polling)');
       },
@@ -360,6 +369,32 @@ export class Daemon {
         setImmediate(() => this.options.onShutdownRequested?.());
       },
     };
+  }
+
+  /** A poll interval chosen at runtime wins over the config files, so it survives restarts. */
+  private applySavedInterval(): void {
+    const saved = Number(this.kv.get(POLL_KEY));
+    if (Number.isInteger(saved) && saved >= MIN_POLL_SEC && saved <= MAX_POLL_SEC) {
+      this.config = { ...this.config, pollIntervalSec: saved };
+    }
+  }
+
+  private updateSettings(body: unknown): { pollIntervalSec: number } {
+    const value = isRecord(body) ? body.pollIntervalSec : undefined;
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < MIN_POLL_SEC ||
+      value > MAX_POLL_SEC
+    ) {
+      throw bad(`pollIntervalSec must be an integer between ${MIN_POLL_SEC} and ${MAX_POLL_SEC}`);
+    }
+    this.config = { ...this.config, pollIntervalSec: value };
+    this.kv.set(POLL_KEY, String(value));
+    this.scheduler.setPollInterval(value);
+    this.monitor.setPollInterval(value);
+    this.logger.info('poll interval changed', { pollIntervalSec: value });
+    return { pollIntervalSec: value };
   }
 
   private macOptions(): { platform?: NodeJS.Platform; exec?: MacExec } {

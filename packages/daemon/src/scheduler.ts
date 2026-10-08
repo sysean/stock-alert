@@ -22,10 +22,15 @@ export class PollScheduler {
 
   private running = false;
 
+  private pollIntervalSec: number;
+
+  private mode: 'open' | 'idle' = 'idle';
+
   private inFlight: Promise<void> | undefined;
 
   public constructor(options: SchedulerOptions) {
     this.options = options;
+    this.pollIntervalSec = options.pollIntervalSec;
   }
 
   public start(): void {
@@ -33,12 +38,25 @@ export class PollScheduler {
     this.schedule(0);
   }
 
-  public async stop(): Promise<void> {
-    this.running = false;
+  /** Applies a new interval at once while polling; the closed-market idle check is never shortened. */
+  public setPollInterval(seconds: number): void {
+    this.pollIntervalSec = seconds;
+    if (this.running && this.timer !== undefined && this.mode === 'open') {
+      this.cancelTimer();
+      this.schedule(seconds * 1000);
+    }
+  }
+
+  private cancelTimer(): void {
     if (this.timer !== undefined) {
       (this.options.clearTimer ?? ((h) => clearTimeout(h as NodeJS.Timeout)))(this.timer);
       this.timer = undefined;
     }
+  }
+
+  public async stop(): Promise<void> {
+    this.running = false;
+    this.cancelTimer();
     await this.inFlight;
   }
 
@@ -48,8 +66,10 @@ export class PollScheduler {
     try {
       const now = clock.now();
       // Gate on market hours: outside them nothing is fetched or evaluated.
-      if (await this.options.calendar.isMarketOpen(now)) {
-        delayMs = this.options.pollIntervalSec * 1000;
+      const open = await this.options.calendar.isMarketOpen(now);
+      this.mode = open ? 'open' : 'idle';
+      if (open) {
+        delayMs = this.pollIntervalSec * 1000;
         await this.options.poll(now);
         this.options.onSuccess?.();
       }

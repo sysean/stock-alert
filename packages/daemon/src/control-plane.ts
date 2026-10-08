@@ -58,6 +58,7 @@ export interface ControlPlaneDeps {
   onCreateAlert?: (input: unknown) => unknown | Promise<unknown>;
   onUpdateAlert?: (id: string, patch: unknown) => unknown | Promise<unknown>;
   onDeleteAlert?: (id: string) => unknown | Promise<unknown>;
+  onUpdateSettings?: (body: unknown) => unknown | Promise<unknown>;
   onLookupSymbol?: (code: string) => unknown | Promise<unknown>;
 }
 
@@ -178,6 +179,7 @@ type Route =
   | { name: 'events'; methods: readonly ['GET'] }
   | { name: 'channels'; methods: readonly ['GET'] }
   | { name: 'channel-test'; methods: readonly ['POST']; value: string }
+  | { name: 'settings'; methods: readonly ['PATCH'] }
   | { name: 'reload'; methods: readonly ['POST'] }
   | { name: 'shutdown'; methods: readonly ['POST'] };
 
@@ -213,6 +215,9 @@ function routeFor(pathname: string): Route | undefined {
   }
   if (pathname === '/channels') {
     return { name: 'channels', methods: ['GET'] };
+  }
+  if (pathname === '/settings') {
+    return { name: 'settings', methods: ['PATCH'] };
   }
   if (pathname === '/daemon/reload') {
     return { name: 'reload', methods: ['POST'] };
@@ -416,7 +421,9 @@ export class ControlPlaneServer {
           ? await readJsonBody(request)
           : route.name === 'alert-item' && method === 'PATCH'
             ? await readJsonBody(request)
-            : route.name === 'alert-test' || route.name === 'channel-test'
+            : route.name === 'settings'
+              ? await readJsonBody(request)
+              : route.name === 'alert-test' || route.name === 'channel-test'
               ? await readJsonBody(request)
               : undefined;
       await this.dispatch(route, method, url, body, response);
@@ -518,6 +525,12 @@ export class ControlPlaneServer {
           200,
           bodyOrOk(await this.callOptionalTest(this.deps.onChannelTest, route.value, body)),
         );
+        return;
+      case 'settings':
+        if (this.deps.onUpdateSettings === undefined) {
+          throw new HttpError(501, 'Not Implemented');
+        }
+        sendJson(response, 200, await this.deps.onUpdateSettings(body));
         return;
       case 'reload':
         await this.deps.onReload?.();

@@ -118,7 +118,18 @@ function renderStatusBar() {
   const s = state.status;
   $('#lamp').className = `lamp ${s ? 'ok' : 'bad'}`;
   $('#v-daemon').textContent = s ? '后台服务运行中' : '后台服务未连接';
-  $('#v-market').textContent = s ? (s.marketOpen ? `交易时段，每 ${s.pollIntervalSec} 秒检查` : '休市，暂停取行情') : '';
+  $('#v-market').textContent = s ? (s.marketOpen ? '交易时段' : '休市，暂停取行情') : '';
+  const interval = $('#interval');
+  interval.disabled = !s;
+  if (s && interval.value !== String(s.pollIntervalSec)) {
+    if (![...interval.options].some((o) => o.value === String(s.pollIntervalSec))) {
+      // A value set outside the dropdown (config file or CLI) still has to be shown truthfully.
+      const extra = h('option', { value: String(s.pollIntervalSec), text: `${s.pollIntervalSec} 秒` });
+      const after = [...interval.options].find((o) => Number(o.value) > s.pollIntervalSec);
+      interval.insertBefore(extra, after ?? null);
+    }
+    interval.value = String(s.pollIntervalSec);
+  }
   const refresh = $('#v-refresh');
   if (!state.lastOk) {
     refresh.textContent = '';
@@ -611,6 +622,17 @@ $('.tabs').addEventListener('keydown', (event) => {
   const index = TABS.indexOf(state.tab);
   if (event.key === 'ArrowRight') selectTab(TABS[(index + 1) % TABS.length], true);
   if (event.key === 'ArrowLeft') selectTab(TABS[(index + TABS.length - 1) % TABS.length], true);
+});
+
+$('#interval').addEventListener('change', async (event) => {
+  const seconds = Number(event.target.value);
+  try {
+    await api('PATCH', '/settings', { pollIntervalSec: seconds });
+    toast(`已改为每 ${seconds} 秒检查一次`);
+  } catch (error) {
+    toast(error.message);
+  }
+  await refresh();
 });
 
 $('#sort').value = state.sort;
