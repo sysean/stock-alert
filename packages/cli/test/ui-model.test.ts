@@ -197,3 +197,72 @@ it('summarize reports the fires of today, not of the last 24 hours', () => {
   ];
   expect(summarize([], events, now).todayFires).toHaveLength(1);
 });
+
+import { limitRange, referencePrice, reachabilityOf } from '../ui/model.js';
+
+const localIso = (d: number, h = 10) => new Date(2026, 9, d, h, 0, 0).toISOString();
+
+it('estimates today\'s limit prices as the reference price +-10%, rounded to 2 decimals', () => {
+  expect(limitRange(13.14)).toEqual({ up: 14.45, down: 11.83 });
+  expect(limitRange(10)).toEqual({ up: 11, down: 9 });
+  expect(limitRange(1258.62)).toEqual({ up: 1384.48, down: 1132.76 });
+  expect(limitRange(null)).toBeNull();
+  expect(limitRange(0)).toBeNull();
+});
+
+it('uses yesterday\'s close while today\'s quote is live, and the last close otherwise', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  expect(referencePrice({ quoteTs: localIso(8), prevClose: 13.14, price: 14.1 }, now)).toBe(13.14);
+  expect(referencePrice({ quoteTs: localIso(7, 15), prevClose: 13.0, price: 13.14 }, now)).toBe(13.14);
+  expect(referencePrice({ quoteTs: null, prevClose: 13.14, price: null }, now)).toBeNull();
+  expect(referencePrice({ quoteTs: localIso(8), prevClose: null, price: 14.1 }, now)).toBeNull();
+});
+
+it('classifies a level as reachable today, unreachable, or unknown', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  const row = { quoteTs: localIso(8), prevClose: 10, price: 10.5 };
+  expect(reachabilityOf(11, row, now)).toBe('reachable');
+  expect(reachabilityOf(9, row, now)).toBe('reachable');
+  expect(reachabilityOf(11.01, row, now)).toBe('unreachable');
+  expect(reachabilityOf(8.99, row, now)).toBe('unreachable');
+  expect(reachabilityOf(11, { quoteTs: null, prevClose: null, price: null }, now)).toBe('unknown');
+});
+
+it('buildRows marks each alert and the stock with today\'s reachability', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  const rows = buildRows(
+    [],
+    [
+      { code: 'A', name: 'a', price: 10.5, prevClose: 10, ts: localIso(8) },
+      { code: 'B', name: 'b', price: 10.5, prevClose: 10, ts: localIso(8) },
+      { code: 'C', name: 'c', price: 10.5, prevClose: 10, ts: localIso(8) },
+    ],
+    [
+      alert({ id: '1', code: 'A', level: 11 }),
+      alert({ id: '2', code: 'A', level: 20 }),
+      alert({ id: '3', code: 'B', level: 20 }),
+      alert({ id: '4', code: 'C', level: 20, enabled: false }),
+    ],
+    now,
+  );
+  const a = rows.find((r: { code: string }) => r.code === 'A')!;
+  const b = rows.find((r: { code: string }) => r.code === 'B')!;
+  const c = rows.find((r: { code: string }) => r.code === 'C')!;
+  expect(a.alerts.map((x: { reach: string }) => x.reach)).toEqual(['unreachable', 'reachable']);
+  expect(a.reach).toBe('reachable');
+  expect(b.reach).toBe('unreachable');
+  expect(c.reach).toBe('none');
+  expect(a.limits).toEqual({ up: 11, down: 9 });
+});
+
+it('sorts stocks whose live levels are all unreachable today after the rest, whatever the sort mode', () => {
+  const rows = [
+    row({ code: 'A', changePct: 5, nearest: near(0.2), reach: 'unreachable' }),
+    row({ code: 'B', changePct: 1, nearest: near(5), reach: 'reachable' }),
+    row({ code: 'C', changePct: 3, nearest: near(2), reach: 'unknown' }),
+    row({ code: 'D', changePct: 9, nearest: null, reach: 'none' }),
+  ];
+  expect(sortRows(rows, 'proximity').map((r) => r.code)).toEqual(['C', 'B', 'D', 'A']);
+  expect(sortRows(rows, 'change').map((r) => r.code)).toEqual(['D', 'C', 'B', 'A']);
+  expect(sortRows(rows, 'code').map((r) => r.code)).toEqual(['B', 'C', 'D', 'A']);
+});

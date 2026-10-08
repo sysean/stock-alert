@@ -363,7 +363,12 @@ it('looks up a symbol name for the add dialog without creating anything', async 
   const call = await withSymbols({ search: async () => list });
   const found = await call('/symbols/600519');
   expect(found.status).toBe(200);
-  expect(await found.json()).toMatchObject({ code: '600519.SH', name: '贵州茅台', price: 1490 });
+  expect(await found.json()).toMatchObject({
+    code: '600519.SH',
+    name: '贵州茅台',
+    price: 1490,
+    ts: '2026-10-06T07:00:00Z',
+  });
   expect((await call('/symbols/688999')).status).toBe(404);
   expect((await call('/symbols/abc')).status).toBe(400);
   expect(await (await call('/alerts')).json()).toEqual([]);

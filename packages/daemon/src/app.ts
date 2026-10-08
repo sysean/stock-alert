@@ -548,7 +548,7 @@ export class Daemon {
     return {
       code,
       name: name ?? quote?.name ?? code,
-      ...(quote === undefined ? {} : { price: quote.price, prevClose: quote.prevClose }),
+      ...(quote === undefined ? {} : { price: quote.price, prevClose: quote.prevClose, ts: quote.ts }),
     };
   }
 

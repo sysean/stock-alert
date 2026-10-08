@@ -135,6 +135,9 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes tint-up { from { background: color-mix(in srgb, var(--price-up) 22%, transparent); } to { background: transparent; } }
 @keyframes tint-down { from { background: color-mix(in srgb, var(--price-down) 22%, transparent); } to { background: transparent; } }
 .lvl-cell { font-weight: 600; }
+.reach { font-size: 11px; font-weight: 600; margin-left: calc(var(--u) * 2); white-space: nowrap; }
+.reach.ok, .lvl-cell .sub.ok { color: var(--state-normal); font-weight: 600; }
+.reach.out, .lvl-cell .sub.out { color: var(--state-warning); font-weight: 600; }
 .lvl-cell .sub, .dev-cell .sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-tertiary); }
 .dev-cell { font-weight: 600; }
 .dev-cell .near { color: var(--state-warning); }
@@ -156,6 +159,7 @@ button, input, select { font: inherit; color: inherit; }
 .tick.nearest .lab { color: var(--text-primary); font-weight: 700; }
 .tick.near::before { background: var(--state-warning); }
 .tick.near .lab { color: var(--state-warning); }
+.tick.out .lab { color: var(--state-warning); }
 .tick.dead::before { background: var(--rule); }
 .tick.dead .lab { color: var(--text-tertiary); opacity: .75; }
 .needle { position: absolute; top: 10px; bottom: 10px; width: 0; transition: left .35s linear; }
@@ -164,7 +168,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .detail { padding: 0 calc(var(--u) * 3) calc(var(--u) * 4); }
 .detail-inner { background: var(--surface-panel); border: 1px solid var(--rule-soft); border-left: 3px solid var(--state-selected); border-radius: var(--radius); padding: calc(var(--u) * 1) calc(var(--u) * 4) calc(var(--u) * 3); }
-.alert-line { display: grid; grid-template-columns: 112px 84px 150px 120px minmax(0, 1fr) auto auto; gap: calc(var(--u) * 3); align-items: center; padding: calc(var(--u) * 2.5) 0; border-bottom: 1px solid var(--rule-soft); }
+.alert-line { display: grid; grid-template-columns: 200px 84px 150px 120px minmax(0, 1fr) auto auto; gap: calc(var(--u) * 3); align-items: center; padding: calc(var(--u) * 2.5) 0; border-bottom: 1px solid var(--rule-soft); }
 .alert-line:last-of-type { border-bottom: 0; }
 .alert-line .lvl { font-weight: 700; font-size: 15px; }
 .alert-line .dev { font-weight: 600; }

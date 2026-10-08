@@ -7,7 +7,10 @@ import {
   formatPct,
   positionPct,
   proximityOf,
+  limitRange,
   quoteFreshness,
+  referencePrice,
+  reachabilityOf,
   scaleFor,
   sortRows,
   summarize,
@@ -116,6 +119,24 @@ function signClass(value) {
   return value > 0 ? 'up' : 'down';
 }
 
+const REACH = {
+  reachable: { text: '今日可触达', cls: 'ok' },
+  unreachable: { text: '今日无法触达', cls: 'out' },
+};
+
+function reachNote(row) {
+  const l = row.limits;
+  return l ? `今日涨停价 ${l.up}，跌停价 ${l.down}（按昨收或最近收盘价 ±10% 估算）` : '';
+}
+
+function reachTag(alertOrRow, row) {
+  const info = REACH[alertOrRow.reach];
+  if (!info) return null;
+  return h('small', { class: `reach ${info.cls}`, title: row ? reachNote(row) : '', text: info.text });
+}
+
+const limitRangeOf = (base) => limitRange(referencePrice(base, new Date()));
+
 const marketOpen = () => Boolean(state.status && state.status.marketOpen);
 
 /* ---------- status bar & alarm rail ---------- */
@@ -203,7 +224,7 @@ function ladderFor(row) {
   for (const a of shown) {
     const dead = !a.enabled || a.state === 'expired';
     const isNearest = !dead && a.level === nearestLevel;
-    const cls = ['tick', a.direction, dead ? 'dead' : '', isNearest ? 'nearest' : '', isNearest && nearNearest ? 'near' : '']
+    const cls = ['tick', a.direction, dead ? 'dead' : '', !dead && a.reach === 'unreachable' ? 'out' : '', isNearest ? 'nearest' : '', isNearest && nearNearest ? 'near' : '']
       .filter(Boolean)
       .join(' ');
     wrap.append(
@@ -218,7 +239,7 @@ function ladderFor(row) {
 }
 
 function ladderSignature(row) {
-  return JSON.stringify([row.alerts.map((a) => [a.level, a.direction, a.enabled, a.state]), row.nearest && row.nearest.alert.level, proximityOf(row)]);
+  return JSON.stringify([row.alerts.map((a) => [a.level, a.direction, a.enabled, a.state, a.reach]), row.nearest && row.nearest.alert.level, proximityOf(row)]);
 }
 
 function createRow(code) {
@@ -280,7 +301,13 @@ function updateRow(parts, row, firedCounts) {
 
   if (row.nearest) {
     const a = row.nearest.alert;
-    parts.lvl.replaceChildren(`${dirArrow(a.direction)}${num(a.level)}`, h('span', { class: 'sub', text: REPEAT[a.repeat] ?? '' }));
+    const info = REACH[a.reach];
+    parts.lvl.replaceChildren(
+      `${dirArrow(a.direction)}${num(a.level)}`,
+      info
+        ? h('span', { class: `sub ${info.cls}`, title: reachNote(row), text: info.text })
+        : h('span', { class: 'sub', text: REPEAT[a.repeat] ?? '' }),
+    );
     const d = row.nearest.distancePct;
     parts.dev.replaceChildren(
       h('span', { class: prox === 'near' ? 'near' : '', text: `${d > 0 ? '+' : ''}${d.toFixed(2)}%` }),
@@ -361,12 +388,12 @@ function switchFor(alert) {
   );
 }
 
-function alertLine(a, price) {
+function alertLine(a, price, row) {
   const dev = deviationPct(price, a.level);
   return h(
     'div',
     { class: 'alert-line' },
-    h('span', { class: 'lvl', text: `${dirArrow(a.direction)} ${num(a.level)}` }),
+    h('span', { class: 'lvl' }, `${dirArrow(a.direction)} ${num(a.level)}`, a.enabled && a.state !== 'expired' ? reachTag(a, row) : null),
     h('span', { class: 'dev', text: dev === null ? '-' : `${dev > 0 ? '+' : ''}${dev.toFixed(2)}%` }),
     h('span', { class: 'a-rep', text: REPEAT[a.repeat] ?? a.repeat }),
     h('span', { class: 'a-state' }, stateChip(a)),
@@ -381,7 +408,7 @@ function detailFor(row) {
   if (row.alerts.length === 0) {
     inner.append(h('p', { class: 'muted', text: '这只股票还没有提醒价位。' }));
   }
-  for (const a of row.alerts) inner.append(alertLine(a, row.price));
+  for (const a of row.alerts) inner.append(alertLine(a, row.price, row));
   inner.append(
     h(
       'div',
@@ -473,12 +500,16 @@ function renderAlerts() {
     .map((a) => {
       const quote = state.quotes.find((q) => q.code === a.code);
       const dev = deviationPct(quote ? quote.price : null, a.level);
+      const reach = a.enabled && a.state !== 'expired' && quote
+        ? reachabilityOf(a.level, { quoteTs: quote.ts, prevClose: quote.prevClose, price: quote.price }, new Date())
+        : null;
       return h(
         'tr',
         {},
         h('td', {}, h('strong', { text: quote?.name ?? a.code }), quote?.name ? h('span', { class: 'muted', text: ` ${a.code}` }) : null),
         h('td', { class: 'num', text: `${dirArrow(a.direction)} ${num(a.level)}` }),
         h('td', { class: 'num', text: dev === null ? '-' : `${dev > 0 ? '+' : ''}${dev.toFixed(2)}%` }),
+        h('td', {}, reach && REACH[reach] ? h('small', { class: `reach ${REACH[reach].cls}`, text: REACH[reach].text }) : h('span', { class: 'muted', text: '-' })),
         h('td', { text: REPEAT[a.repeat] ?? a.repeat }),
         h('td', {}, stateChip(a)),
         h('td', { class: 'muted', text: a.notifiers && a.notifiers.length ? a.notifiers.join('、') : '全部渠道' }),
@@ -491,7 +522,7 @@ function renderAlerts() {
     h(
       'div',
       { class: 'scroll' },
-      h('table', { class: 'sheet' }, h('thead', {}, h('tr', {}, ...['股票', '提醒价位', '偏差', '触发后', '状态', '通知渠道', '备注', '启用', ''].map((t) => h('th', { text: t })))), h('tbody', {}, rows)),
+      h('table', { class: 'sheet' }, h('thead', {}, h('tr', {}, ...['股票', '提醒价位', '偏差', '今日', '触发后', '状态', '通知渠道', '备注', '启用', ''].map((t) => h('th', { text: t })))), h('tbody', {}, rows)),
     ),
   );
 }
@@ -736,7 +767,8 @@ function setPreview(el, kind, ...kids) {
 function renderLevelHint() {
   const el = $('#add-level-hint');
   const level = Number(form.elements.level.value);
-  const price = lookup.result && lookup.result.price;
+  const found = lookup.result;
+  const price = found && found.price;
   if (!Number.isFinite(level) || level <= 0 || typeof price !== 'number') {
     setPreview(el, '');
     return;
@@ -745,10 +777,19 @@ function renderLevelHint() {
   const direction = form.elements.direction.value;
   const wrongSide = (direction === 'up' && level <= price) || (direction === 'down' && level >= price);
   const where = `${level > price ? '高于' : '低于'}现价 ${Math.abs(dev).toFixed(2)}%`;
-  if (wrongSide) {
-    setPreview(el, 'warn', `该价位${where}，${direction === 'up' ? '向上' : '向下'}穿越要等价格先${direction === 'up' ? '回落' : '反弹'}再越过它才会触发。`);
+  const base = { quoteTs: found.ts ?? null, prevClose: found.prevClose ?? null, price };
+  const reach = reachabilityOf(level, base, new Date());
+  const range = limitRangeOf(base);
+  const tag = REACH[reach]
+    ? h('small', { class: `reach ${REACH[reach].cls}`, text: REACH[reach].text })
+    : null;
+  const limitText = range ? `（今日估算范围 ${range.down} – ${range.up}）` : '';
+  if (reach === 'unreachable') {
+    setPreview(el, 'warn', `该价位${where}，超出今日涨跌停范围${limitText}，今天无法触达，会排在盯盘列表后面。`, tag);
+  } else if (wrongSide) {
+    setPreview(el, 'warn', `该价位${where}，${direction === 'up' ? '向上' : '向下'}穿越要等价格先${direction === 'up' ? '回落' : '反弹'}再越过它才会触发。`, tag);
   } else {
-    setPreview(el, 'ok', `该价位${where}。`);
+    setPreview(el, 'ok', `该价位${where}。`, tag);
   }
 }
 

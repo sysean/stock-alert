@@ -71,24 +71,80 @@ export function positionPct(value, scale) {
   return Math.min(100, Math.max(0, raw));
 }
 
+export const LIMIT_PCT = 10;
+
+const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Estimated limit-up / limit-down prices for a reference price (flat +-10%, rounded to 2 decimals). */
+export function limitRange(reference) {
+  if (typeof reference !== 'number' || !(reference > 0)) {
+    return null;
+  }
+  return { up: round2(reference * (1 + LIMIT_PCT / 100)), down: round2(reference * (1 - LIMIT_PCT / 100)) };
+}
+
+const sameLocalDay = (a, b) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/**
+ * The price today's limits are based on: yesterday's close while the quote is from today, otherwise the quote
+ * itself is the last close and therefore tomorrow's (= today's) reference.
+ */
+export function referencePrice(row, now) {
+  if (!row.quoteTs) {
+    return null;
+  }
+  const at = new Date(row.quoteTs);
+  if (Number.isNaN(at.getTime())) {
+    return null;
+  }
+  const ref = sameLocalDay(at, now) ? row.prevClose : row.price;
+  return typeof ref === 'number' && ref > 0 ? ref : null;
+}
+
+/** 'reachable' when the level lies within today's estimated limits, 'unreachable' when it cannot be touched today. */
+export function reachabilityOf(level, row, now) {
+  const range = limitRange(referencePrice(row, now));
+  if (!range) {
+    return 'unknown';
+  }
+  return level >= range.down && level <= range.up ? 'reachable' : 'unreachable';
+}
+
+function stockReach(live) {
+  if (live.length === 0) {
+    return 'none';
+  }
+  if (live.some((a) => a.reach === 'reachable')) {
+    return 'reachable';
+  }
+  return live.every((a) => a.reach === 'unreachable') ? 'unreachable' : 'unknown';
+}
+
 /** Joins the three daemon collections into one row per stock, sorted by code. */
-export function buildRows(watchlist, quotes, alerts) {
+export function buildRows(watchlist, quotes, alerts, now = new Date()) {
   const codes = [...new Set([...watchlist.map((w) => w.code), ...alerts.map((a) => a.code)])].sort();
   return codes.map((code) => {
     const quote = quotes.find((q) => q.code === code);
-    const own = alerts.filter((a) => a.code === code).sort((a, b) => b.level - a.level);
-    const live = liveAlerts(own);
     const price = quote ? quote.price : null;
+    const base = { quoteTs: quote?.ts ?? null, prevClose: quote?.prevClose ?? null, price };
+    const own = alerts
+      .filter((a) => a.code === code)
+      .sort((a, b) => b.level - a.level)
+      .map((a) => ({ ...a, reach: reachabilityOf(a.level, base, now) }));
+    const live = liveAlerts(own);
     return {
       code,
       name: quote?.name ?? null,
       price,
-      prevClose: quote?.prevClose ?? null,
+      prevClose: base.prevClose,
       changePct: quote ? changePct(quote.price, quote.prevClose) : null,
-      quoteTs: quote?.ts ?? null,
+      quoteTs: base.quoteTs,
+      limits: limitRange(referencePrice(base, now)),
       alerts: own,
       liveAlerts: live,
       nearest: nearestLevel(price, live),
+      reach: stockReach(live),
     };
   });
 }
@@ -112,6 +168,12 @@ export function proximityOf(row) {
 }
 
 export function sortRows(rows, mode) {
+  const sorted = sortWithin(rows, mode);
+  // Stocks whose live levels cannot be touched today go after everything else, keeping the chosen order.
+  return [...sorted.filter((r) => r.reach !== 'unreachable'), ...sorted.filter((r) => r.reach === 'unreachable')];
+}
+
+function sortWithin(rows, mode) {
   const copy = [...rows];
   const nullsLast = (value, dir) => (value === null || value === undefined ? Infinity : dir * value);
   if (mode === 'change') {
