@@ -32,6 +32,7 @@ export interface WatchlistStore {
   list(): WatchlistEntry[] | Promise<WatchlistEntry[]>;
   add(input: WatchlistInput): WatchlistEntry | Promise<WatchlistEntry>;
   remove(code: string): boolean | Promise<boolean>;
+  setPinned(code: string, pinned: boolean): boolean | Promise<boolean>;
 }
 
 export interface ControlPlaneEvents {
@@ -168,7 +169,7 @@ type Route =
   | { name: 'status'; methods: readonly ['GET'] }
   | { name: 'quotes'; methods: readonly ['GET'] }
   | { name: 'watchlist'; methods: readonly ['GET', 'POST'] }
-  | { name: 'watchlist-item'; methods: readonly ['DELETE']; value: string }
+  | { name: 'watchlist-item'; methods: readonly ['DELETE', 'PATCH']; value: string }
   | { name: 'alerts'; methods: readonly ['GET', 'POST'] }
   | {
       name: 'alert-item';
@@ -233,7 +234,7 @@ function routeFor(pathname: string): Route | undefined {
 
   const watchlistCode = singlePathValue(pathname, '/watchlist/');
   if (watchlistCode !== undefined) {
-    return { name: 'watchlist-item', methods: ['DELETE'], value: watchlistCode };
+    return { name: 'watchlist-item', methods: ['DELETE', 'PATCH'], value: watchlistCode };
   }
 
   const symbolCode = singlePathValue(pathname, '/symbols/');
@@ -426,7 +427,7 @@ export class ControlPlaneServer {
           ? await readJsonBody(request)
           : route.name === 'alert-item' && method === 'PATCH'
             ? await readJsonBody(request)
-            : route.name === 'settings'
+            : route.name === 'settings' || (route.name === 'watchlist-item' && method === 'PATCH')
               ? await readJsonBody(request)
               : route.name === 'alert-test' || route.name === 'channel-test'
               ? await readJsonBody(request)
@@ -482,9 +483,21 @@ export class ControlPlaneServer {
         }
         sendJson(response, 200, await this.deps.watchlist.add(this.watchlistInput(body)));
         return;
-      case 'watchlist-item':
+      case 'watchlist-item': {
+        if (method === 'PATCH') {
+          const pinned = isRecord(body) ? body.pinned : undefined;
+          if (typeof pinned !== 'boolean') {
+            throw new HttpError(400, 'pinned must be true or false');
+          }
+          if (!(await this.deps.watchlist.setPinned(route.value, pinned))) {
+            throw new HttpError(404, `not in watchlist: ${route.value}`);
+          }
+          sendJson(response, 200, { code: route.value, pinned });
+          return;
+        }
         sendJson(response, 200, { ok: await this.deps.watchlist.remove(route.value) });
         return;
+      }
       case 'alerts':
         if (method === 'GET') {
           sendJson(response, 200, await resolveProvider(this.deps.alerts));

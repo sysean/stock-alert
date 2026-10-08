@@ -409,3 +409,43 @@ it('serves logs with a validated limit and level, and 501s without a provider', 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('pins and unpins a watchlist entry over PATCH /watchlist/:code', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'stock-alert-pin-'));
+  const storage = openStorage(':memory:');
+  const watchlist = new WatchlistRepository(storage);
+  watchlist.add({ code: '600519.SH' });
+  const server = new ControlPlaneServer(
+    {
+      status: { uptime: 0, pid: 1, pollIntervalSec: 30, marketOpen: false, counts: { watchlist: 1, alerts: 0 } },
+      quotes: [],
+      watchlist,
+      alerts: [],
+      events: { listRecent: () => [] },
+      channels: [],
+    },
+    { tokenFile: join(directory, 'a'), port: 0 },
+  );
+  openServers.push(server);
+  try {
+    const port = await listen(server);
+    const token = server.token;
+    expect(
+      await httpRequest(port, '/watchlist/600519.SH', { method: 'PATCH', token, body: { pinned: true } }),
+    ).toEqual({ status: 200, body: { code: '600519.SH', pinned: true } });
+    expect(((await httpRequest(port, '/watchlist', { token })).body as Array<{ pinned: boolean }>)[0]?.pinned).toBe(true);
+    expect(
+      await httpRequest(port, '/watchlist/600519.SH', { method: 'PATCH', token, body: { pinned: false } }),
+    ).toMatchObject({ status: 200, body: { pinned: false } });
+    expect(
+      await httpRequest(port, '/watchlist/999999.SH', { method: 'PATCH', token, body: { pinned: true } }),
+    ).toMatchObject({ status: 404 });
+    expect(
+      await httpRequest(port, '/watchlist/600519.SH', { method: 'PATCH', token, body: { pinned: 'yes' } }),
+    ).toMatchObject({ status: 400 });
+    expect(await httpRequest(port, '/watchlist/600519.SH', { method: 'PATCH', token })).toMatchObject({ status: 400 });
+  } finally {
+    storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

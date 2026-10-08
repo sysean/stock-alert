@@ -464,3 +464,13 @@ it('edits and clears an alert note, and puts the note in the test notification',
   await call('POST', `/alerts/${id}/test`);
   expect(shown[1]?.join(' ')).not.toContain('备注');
 });
+
+it('keeps a pinned stock pinned across a restart', async () => {
+  const { call } = await boot();
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: '贵州茅台' });
+  await call('POST', '/alerts', { code: '600519', level: 1500, direction: 'up' });
+  expect((await call('PATCH', '/watchlist/600519.SH', { pinned: true })).body).toEqual({ code: '600519.SH', pinned: true });
+  await daemon!.stop();
+  const again = await boot();
+  expect((await again.call('GET', '/watchlist')).body[0]).toMatchObject({ code: '600519.SH', pinned: true });
+});
