@@ -119,6 +119,20 @@ it('does not hit the market source when nothing is watched or the market is clos
   expect(calls).toBe(0);
 });
 
+it('refreshes a watchlist quote on a tick when the stock has no alert', async () => {
+  source.setQuotes([]);
+  const { call } = await boot();
+  expect((await call('POST', '/watchlist', { code: '000001.SZ' })).status).toBe(200);
+
+  source.setQuote({ code: '000001.SZ', price: 12, ts: '2026-10-07T01:00:00Z', source: 'fake' });
+  await daemon!.tick();
+
+  expect((await call('GET', '/quotes')).body).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: '000001.SZ', price: 12 })]),
+  );
+  expect((await call('GET', '/events')).body).toEqual([]);
+});
+
 it('writes pidfile and token, and removes the pidfile on stop', async () => {
   await boot();
   expect((await readFile(join(dir, 'daemon.pid'), 'utf8')).trim()).toBe('424242');

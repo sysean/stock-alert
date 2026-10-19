@@ -285,7 +285,10 @@ export class Daemon {
   }
 
   private async poll(now: Date): Promise<void> {
-    if (!this.alerts.list().some((alert) => alert.enabled)) {
+    if (
+      !this.alerts.list().some((alert) => alert.enabled) &&
+      this.watchlist.list().length === 0
+    ) {
       return;
     }
     const result = await runOnce(
@@ -296,6 +299,7 @@ export class Daemon {
         events: this.events,
         deliveries: this.deliveries,
         notifiers: this.notifiers,
+        watchlist: this.watchlist,
         sleep: this.options.sleep,
         clock: this.clock,
       },

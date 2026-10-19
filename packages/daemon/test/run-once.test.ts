@@ -110,7 +110,33 @@ it('runs polling rounds, persists quote/state, dispatches crossings, rearms, and
   }
 });
 
-it('batches distinct enabled alert codes in one market data request', async () => {
+it('refreshes quotes for watchlist stocks without evaluating alerts for them', async () => {
+  const { deps, source, storage, events, quotes } = createDeps();
+  try {
+    const sent: AlertNotification[] = [];
+    source.setQuotes([
+      quote(99, '2026-10-07T01:00:00.000Z'),
+      { code: '000001.SZ', price: 12, ts: '2026-10-07T01:00:00.000Z', source: 'fake' },
+    ]);
+    const result = await runOnce(
+      {
+        ...deps,
+        notifiers: [{ ...notifier, send: async (message) => (sent.push(message), { ok: true as const }) }],
+        watchlist: { list: () => [{ code: '000001.SZ' }] },
+      },
+      new Date('2026-10-07T01:00:00.000Z'),
+    );
+
+    expect(quotes.get('000001.SZ')).toMatchObject({ price: 12 });
+    expect(result.firedEventIds).toEqual([]);
+    expect(events.listRecent(10)).toEqual([]);
+    expect(sent).toEqual([]);
+  } finally {
+    storage.close();
+  }
+});
+
+it('batches distinct enabled alert and watchlist codes in one market data request', async () => {
   const { deps, source, storage, alerts } = createDeps();
   try {
     const secondAlert: Alert = {
@@ -126,12 +152,42 @@ it('batches distinct enabled alert codes in one market data request', async () =
         return [
           quote(99, '2026-10-07T01:00:00.000Z'),
           { code: '000001.SZ', price: 12, ts: '2026-10-07T01:00:00.000Z', source: 'fake' },
+          { code: '300001.SZ', price: 8, ts: '2026-10-07T01:00:00.000Z', source: 'fake' },
         ];
       },
     };
-    await runOnce({ ...deps, marketData }, new Date('2026-10-07T01:00:00.000Z'));
-    expect(requested).toEqual([['600519.SH', '000001.SZ']]);
+    await runOnce(
+      {
+        ...deps,
+        marketData,
+        watchlist: { list: () => [{ code: '600519.SH' }, { code: '000001.SZ' }, { code: '300001.SZ' }] },
+      },
+      new Date('2026-10-07T01:00:00.000Z'),
+    );
+    expect(requested).toEqual([['600519.SH', '000001.SZ', '300001.SZ']]);
     void source;
+  } finally {
+    storage.close();
+  }
+});
+
+it('does not fail when the source omits a watchlist-only quote', async () => {
+  const { deps, storage } = createDeps();
+  try {
+    const requested: string[][] = [];
+    const marketData = {
+      getQuotes: async (codes: string[]) => {
+        requested.push(codes);
+        return [quote(99, '2026-10-07T01:00:00.000Z')];
+      },
+    };
+    await expect(
+      runOnce(
+        { ...deps, marketData, watchlist: { list: () => [{ code: '000001.SZ' }] } },
+        new Date('2026-10-07T01:00:00.000Z'),
+      ),
+    ).resolves.toMatchObject({ firedEventIds: [] });
+    expect(requested).toEqual([['600519.SH', '000001.SZ']]);
   } finally {
     storage.close();
   }

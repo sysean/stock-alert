@@ -19,6 +19,7 @@ export interface MarketDataBatch {
 
 export interface RunOnceDependencies {
   marketData: MarketDataBatch;
+  watchlist?: { list(): { code: string }[] };
   alerts: {
     list(): Alert[];
     get(alertId: string): Alert | undefined;
@@ -97,11 +98,17 @@ export async function runOnce(
   now: Date,
 ): Promise<RunOnceResult> {
   const enabledAlerts = deps.alerts.list().filter((alert) => alert.enabled);
-  const codes = [...new Set(enabledAlerts.map((alert) => alert.code))];
+  const alertCodes = [...new Set(enabledAlerts.map((alert) => alert.code))];
+  const codes = [
+    ...new Set([
+      ...alertCodes,
+      ...(deps.watchlist?.list() ?? []).map((entry) => entry.code),
+    ]),
+  ];
   const fetchedQuotes = await deps.marketData.getQuotes(codes);
   const previousQuotes = new Map<string, Quote | undefined>();
 
-  for (const code of codes) {
+  for (const code of alertCodes) {
     previousQuotes.set(code, deps.quotes.get(code));
   }
   const fetchedAt = now.toISOString();
