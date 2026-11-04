@@ -126,7 +126,7 @@ const REACH = {
 
 function reachNote(row) {
   const l = row.limits;
-  return l ? `今日涨停价 ${l.up}，跌停价 ${l.down}（按昨收或最近收盘价 ±10% 估算）` : '';
+  return l ? `今日涨停价 ${l.up}，跌停价 ${l.down}（按昨收或最近收盘价 ±${l.pct}% 估算）` : '';
 }
 
 function reachTag(alertOrRow, row) {
@@ -135,7 +135,7 @@ function reachTag(alertOrRow, row) {
   return h('small', { class: `reach ${info.cls}`, title: row ? reachNote(row) : '', text: info.text });
 }
 
-const limitRangeOf = (base) => limitRange(referencePrice(base, new Date()));
+const limitRangeOf = (base) => limitRange(referencePrice(base, new Date()), base.code, base.name);
 
 const marketOpen = () => Boolean(state.status && state.status.marketOpen);
 
@@ -845,13 +845,19 @@ function renderLevelHint() {
   const direction = form.elements.direction.value;
   const wrongSide = (direction === 'up' && level <= price) || (direction === 'down' && level >= price);
   const where = `${level > price ? '高于' : '低于'}现价 ${Math.abs(dev).toFixed(2)}%`;
-  const base = { quoteTs: found.ts ?? null, prevClose: found.prevClose ?? null, price };
+  const base = {
+    code: found.code ?? form.elements.code.value.trim(),
+    name: found.name ?? null,
+    quoteTs: found.ts ?? null,
+    prevClose: found.prevClose ?? null,
+    price,
+  };
   const reach = reachabilityOf(level, base, new Date());
   const range = limitRangeOf(base);
   const tag = REACH[reach]
     ? h('small', { class: `reach ${REACH[reach].cls}`, text: REACH[reach].text })
     : null;
-  const limitText = range ? `（今日估算范围 ${range.down} – ${range.up}）` : '';
+  const limitText = range ? `（今日估算范围 ${range.down} – ${range.up}，±${range.pct}%）` : '';
   if (reach === 'unreachable') {
     setPreview(el, 'warn', `该价位${where}，超出今日涨跌停范围${limitText}，今天无法触达，会排在盯盘列表后面。`, tag);
   } else if (wrongSide) {

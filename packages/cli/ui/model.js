@@ -75,12 +75,31 @@ export const LIMIT_PCT = 10;
 
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/** Estimated limit-up / limit-down prices for a reference price (flat +-10%, rounded to 2 decimals). */
-export function limitRange(reference) {
+/**
+ * Daily price-limit percentage of a stock, from its code (and name for the ST rule):
+ * 创业板 / 科创板 20%, 北交所 30%, 主板 ST 5%, every other board 10%.
+ * 创业板 and 科创板 ST stocks keep their 20% limit, so the board is checked before the ST rule.
+ */
+export function limitPctOf(code, name) {
+  const head = String(code ?? '').replace(/\D/g, '').slice(0, 6);
+  if (/^(300|301|302)/.test(head)) return 20;
+  if (/^(688|689)/.test(head)) return 20;
+  if (/^(43|83|87|88|920)/.test(head)) return 30;
+  if (typeof name === 'string' && /ST/i.test(name)) return 5;
+  return LIMIT_PCT;
+}
+
+/** Estimated limit-up / limit-down prices for a reference price, rounded to 2 decimals. `pct` echoes the limit used. */
+export function limitRange(reference, code, name) {
   if (typeof reference !== 'number' || !(reference > 0)) {
     return null;
   }
-  return { up: round2(reference * (1 + LIMIT_PCT / 100)), down: round2(reference * (1 - LIMIT_PCT / 100)) };
+  const pct = limitPctOf(code, name);
+  return {
+    up: round2(reference * (1 + pct / 100)),
+    down: round2(reference * (1 - pct / 100)),
+    pct,
+  };
 }
 
 const sameLocalDay = (a, b) =>
@@ -104,7 +123,7 @@ export function referencePrice(row, now) {
 
 /** 'reachable' when the level lies within today's estimated limits, 'unreachable' when it cannot be touched today. */
 export function reachabilityOf(level, row, now) {
-  const range = limitRange(referencePrice(row, now));
+  const range = limitRange(referencePrice(row, now), row.code, row.name);
   if (!range) {
     return 'unknown';
   }
@@ -127,7 +146,8 @@ export function buildRows(watchlist, quotes, alerts, now = new Date()) {
   return codes.map((code) => {
     const quote = quotes.find((q) => q.code === code);
     const price = quote ? quote.price : null;
-    const base = { quoteTs: quote?.ts ?? null, prevClose: quote?.prevClose ?? null, price };
+    const name = quote?.name ?? null;
+    const base = { code, name, quoteTs: quote?.ts ?? null, prevClose: quote?.prevClose ?? null, price };
     const own = alerts
       .filter((a) => a.code === code)
       .sort((a, b) => b.level - a.level)
@@ -136,12 +156,12 @@ export function buildRows(watchlist, quotes, alerts, now = new Date()) {
     return {
       code,
       pinned: watchlist.find((w) => w.code === code)?.pinned === true,
-      name: quote?.name ?? null,
+      name,
       price,
       prevClose: base.prevClose,
       changePct: quote ? changePct(quote.price, quote.prevClose) : null,
       quoteTs: base.quoteTs,
-      limits: limitRange(referencePrice(base, now)),
+      limits: limitRange(referencePrice(base, now), code, name),
       alerts: own,
       liveAlerts: live,
       nearest: nearestLevel(price, live),

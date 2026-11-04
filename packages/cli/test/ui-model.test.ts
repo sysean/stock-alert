@@ -198,16 +198,47 @@ it('summarize reports the fires of today, not of the last 24 hours', () => {
   expect(summarize([], events, now).todayFires).toHaveLength(1);
 });
 
-import { limitRange, referencePrice, reachabilityOf } from '../ui/model.js';
+import { limitPctOf, limitRange, referencePrice, reachabilityOf } from '../ui/model.js';
 
 const localIso = (d: number, h = 10) => new Date(2026, 9, d, h, 0, 0).toISOString();
 
 it('estimates today\'s limit prices as the reference price +-10%, rounded to 2 decimals', () => {
-  expect(limitRange(13.14)).toEqual({ up: 14.45, down: 11.83 });
-  expect(limitRange(10)).toEqual({ up: 11, down: 9 });
-  expect(limitRange(1258.62)).toEqual({ up: 1384.48, down: 1132.76 });
+  expect(limitRange(13.14)).toEqual({ up: 14.45, down: 11.83, pct: 10 });
+  expect(limitRange(10)).toEqual({ up: 11, down: 9, pct: 10 });
+  expect(limitRange(1258.62)).toEqual({ up: 1384.48, down: 1132.76, pct: 10 });
   expect(limitRange(null)).toBeNull();
   expect(limitRange(0)).toBeNull();
+});
+
+it('takes the daily limit from the board: 20% 创业板/科创板, 30% 北交所, 5% 主板 ST, else 10%', () => {
+  expect(limitPctOf('301513.SZ')).toBe(20);
+  expect(limitPctOf('300750.SZ')).toBe(20);
+  expect(limitPctOf('688981.SH')).toBe(20);
+  expect(limitPctOf('430047.BJ')).toBe(30);
+  expect(limitPctOf('832000.BJ')).toBe(30);
+  expect(limitPctOf('920001.BJ')).toBe(30);
+  expect(limitPctOf('600519.SH')).toBe(10);
+  expect(limitPctOf('000001.SZ')).toBe(10);
+  // 主板 ST is 5%, but 创业板/科创板 ST keeps the board's 20%.
+  expect(limitPctOf('600519.SH', '*ST花雕')).toBe(5);
+  expect(limitPctOf('300123.SZ', 'ST某某')).toBe(20);
+  // Unknown code or name still falls back to the main-board default.
+  expect(limitPctOf(undefined, undefined)).toBe(10);
+  expect(limitRange(10, '301513.SZ')).toEqual({ up: 12, down: 8, pct: 20 });
+});
+
+it('does not mark a 创业板 level inside its 20% range as unreachable', () => {
+  const now = new Date(2026, 9, 8, 14, 34, 0);
+  // 尚水智能 301513.SZ: prev close 54.78, price 59.67 (+8.93%), alert at 63.47 (+6.37% away).
+  const row = { code: '301513.SZ', name: '尚水智能', quoteTs: localIso(8, 14), prevClose: 54.78, price: 59.67 };
+  expect(reachabilityOf(63.47, row, now)).toBe('reachable');
+  expect(reachabilityOf(65.74, row, now)).toBe('reachable');
+  expect(reachabilityOf(65.75, row, now)).toBe('unreachable');
+  expect(reachabilityOf(43.82, row, now)).toBe('reachable');
+  expect(reachabilityOf(43.81, row, now)).toBe('unreachable');
+  // The same numbers on a main-board stock fall outside the 10% band.
+  const main = { ...row, code: '600519.SH' };
+  expect(reachabilityOf(63.47, main, now)).toBe('unreachable');
 });
 
 it('uses yesterday\'s close while today\'s quote is live, and the last close otherwise', () => {
@@ -252,7 +283,26 @@ it('buildRows marks each alert and the stock with today\'s reachability', () => 
   expect(a.reach).toBe('reachable');
   expect(b.reach).toBe('unreachable');
   expect(c.reach).toBe('none');
-  expect(a.limits).toEqual({ up: 11, down: 9 });
+  expect(a.limits).toEqual({ up: 11, down: 9, pct: 10 });
+});
+
+it('buildRows uses each stock\'s own board limit', () => {
+  const now = new Date(2026, 9, 8, 10, 0, 0);
+  const rows = buildRows(
+    [],
+    [
+      { code: '301513.SZ', name: '尚水智能', price: 59.67, prevClose: 54.78, ts: localIso(8, 14) },
+      { code: '600519.SH', name: '贵州茅台', price: 59.67, prevClose: 54.78, ts: localIso(8, 14) },
+    ],
+    [alert({ id: '1', code: '301513.SZ', level: 63.47 }), alert({ id: '2', code: '600519.SH', level: 63.47 })],
+    now,
+  );
+  const gem = rows.find((r: { code: string }) => r.code === '301513.SZ')!;
+  const main = rows.find((r: { code: string }) => r.code === '600519.SH')!;
+  expect(gem.limits).toEqual({ up: 65.74, down: 43.82, pct: 20 });
+  expect(gem.alerts[0].reach).toBe('reachable');
+  expect(main.limits).toEqual({ up: 60.26, down: 49.3, pct: 10 });
+  expect(main.alerts[0].reach).toBe('unreachable');
 });
 
 it('sorts stocks whose live levels are all unreachable today after the rest, whatever the sort mode', () => {
