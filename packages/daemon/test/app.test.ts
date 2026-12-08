@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { MarketDataError } from '@stock-alert/core';
+import { INDEX_SYMBOLS, MarketDataError } from '@stock-alert/core';
 import { openStorage } from '@stock-alert/core/storage';
 import { FakeSource } from '@stock-alert/sources';
 import { configSchema } from '../src/config.js';
@@ -395,6 +395,53 @@ it('symbol lookup falls back to the quote source when tushare is unavailable', a
   expect(await (await call('/symbols/600519')).json()).toMatchObject({ name: 'SINA NAME' });
   source.setQuotes([]);
   expect((await call('/symbols/600519')).status).toBe(404);
+});
+
+it('accepts ETFs and indices from the quote source and serves the dashboard overview', async () => {
+  source.setQuote({ code: '600519.SH', price: 1500, prevClose: 1480, ts: '2026-12-08T02:00:00Z', source: 'fake' });
+  source.setQuote({ code: '000001.SZ', price: 12, prevClose: 12, ts: '2026-12-08T02:00:00Z', source: 'fake' });
+  source.setQuote({ code: '512800.SH', price: 0.9, prevClose: 0.907, name: '银行ETF华宝', ts: '2026-12-08T02:00:00Z', source: 'fake' });
+  for (const symbol of INDEX_SYMBOLS) {
+    source.setQuote({
+      code: symbol.code,
+      name: symbol.name,
+      price: symbol.code === '000001.SH' ? 3613.1 : 1000,
+      prevClose: symbol.code === '000001.SH' ? 3600.6 : 999,
+      ts: '2026-12-08T02:00:00Z',
+      source: 'fake',
+    });
+  }
+  const call = await withSymbols({ search: async () => list });
+
+  const etf = await call('/alerts', post({ code: '512800', level: 0.91, direction: 'up' }));
+  expect(etf.status).toBe(200);
+  expect(((await etf.json()) as { code: string }).code).toBe('512800.SH');
+  const index = await call('/alerts', post({ code: '000001.SH', level: 3600, direction: 'up' }));
+  expect(index.status).toBe(200);
+
+  const quotes = (await (await call('/quotes')).json()) as Array<{ code: string; kind: string; name?: string }>;
+  expect(quotes.find((quote) => quote.code === '512800.SH')).toMatchObject({ kind: 'etf', name: '银行ETF华宝' });
+  expect(quotes.find((quote) => quote.code === '000001.SH')).toMatchObject({ kind: 'index', name: '上证指数' });
+
+  const found = (await (await call('/symbols/512800')).json()) as Record<string, unknown>;
+  expect(found).toMatchObject({ code: '512800.SH', kind: 'etf', price: 0.9 });
+
+  const overview = (await (await call('/overview')).json()) as {
+    indices: Array<{ code: string; name: string; price: number | null; changePct: number | null }>;
+    breadth: { up: number; down: number; flat: number; total: number; limitUp: number; limitDown: number } | null;
+  };
+  const shanghai = overview.indices.find((entry) => entry.code === '000001.SH');
+  expect(shanghai).toMatchObject({ name: '上证指数', price: 3613.1 });
+  expect(shanghai?.changePct).toBeCloseTo(0.347, 2);
+  expect(overview.breadth).toMatchObject({ up: 1, down: 0, flat: 1, total: 2, limitUp: 0, limitDown: 0 });
+});
+
+it('rejects an ETF code the quote source does not know', async () => {
+  source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
+  const call = await withSymbols({ search: async () => list });
+  const res = await call('/alerts', post({ code: '512999', level: 1, direction: 'up' }));
+  expect(res.status).toBe(400);
+  expect(((await res.json()) as { error: string }).error).toContain('512999.SH');
 });
 
 it('changes the poll interval at runtime, validates it, and keeps it across restarts', async () => {

@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   MarketDataError,
+  classifySymbol,
+  indexSymbol,
   normalizeCode,
   type Alert,
   type AlertNotification,
@@ -33,6 +35,7 @@ import type { DaemonConfig } from './config.js';
 import { FailureMonitor } from './failure-monitor.js';
 import { Logger } from './logger.js';
 import { MarketCalendar, type TradeCalendarProvider } from './market-calendar.js';
+import { OverviewService } from './overview.js';
 import { acquirePidfile, removePidfile } from './pidfile.js';
 import { alertBody, alertTitle, runOnce, type MarketDataBatch } from './run-once.js';
 import { PollScheduler } from './scheduler.js';
@@ -147,6 +150,8 @@ export class Daemon {
 
   private readonly symbols: DaemonOptions['symbols'];
 
+  private readonly overview: OverviewService;
+
   private notifiers: Notifier[];
 
   private readonly monitor: FailureMonitor;
@@ -196,7 +201,8 @@ export class Daemon {
         });
     } else {
       const router = createMarketDataRouter(
-        createSourceRegistry({ token: this.config.secrets.tushareToken }),
+        // The breadth sweep asks for the whole market at once, so Sina batches are much larger than a poll.
+        createSourceRegistry({ token: this.config.secrets.tushareToken, sinaBatchSize: 800 }),
       );
       this.marketData = router;
       if (this.symbols === undefined && this.config.secrets.tushareToken !== undefined) {
@@ -216,6 +222,14 @@ export class Daemon {
           warn: (message) => this.logger.warn(message),
         });
     }
+
+    this.overview = new OverviewService({
+      marketData: this.marketData,
+      symbols: this.symbols,
+      clock: this.clock,
+      isMarketOpen: () => this.calendar.isMarketOpen(this.clock.now()),
+      warn: (message, fields) => this.logger.warn(message, fields),
+    });
 
     this.monitor = new FailureMonitor({
       pollIntervalSec: this.config.pollIntervalSec,
@@ -327,7 +341,9 @@ export class Daemon {
         marketOpen: await this.calendar.isMarketOpen(this.clock.now()),
         counts: { watchlist: this.watchlist.list().length, alerts: this.alerts.list().length },
       }),
-      quotes: () => this.quotes.list(),
+      quotes: () =>
+        this.quotes.list().map((quote) => ({ ...quote, kind: classifySymbol(quote.code) })),
+      overview: () => this.overview.get(),
       watchlist: this.watchlist,
       alerts: () =>
         this.alerts.list().map((alert) => ({
@@ -467,11 +483,12 @@ export class Daemon {
 
   /**
    * Rejects unknown codes and caches the name and last close so the UI can show them even when the market is closed.
-   * tushare's stock list decides whether a code exists and what it is called; the realtime source only supplies
-   * the price, and verifies the code itself when tushare cannot answer.
+   * tushare's stock list is authoritative for stocks; ETFs and indices are proved by the quote source instead,
+   * because stock_basic only lists equities.
    */
   private async verifyStock(code: string): Promise<void> {
-    const name = await this.lookupName(code);
+    const kind = classifySymbol(code);
+    const name = kind === 'stock' ? await this.lookupName(code) : undefined;
     let quote: Quote | undefined;
     let failure: unknown;
     try {
@@ -480,7 +497,7 @@ export class Daemon {
       failure = error;
     }
 
-    if (name === undefined) {
+    if (kind === 'stock' && name === undefined) {
       if (failure !== undefined) {
         if (failure instanceof MarketDataError && failure.reason === 'not-found') {
           throw bad(`stock not found: ${code}`);
@@ -492,12 +509,24 @@ export class Daemon {
         throw bad(`stock not found: ${code}`);
       }
     }
+
     if (quote !== undefined) {
+      const resolvedName =
+        name ?? (kind === 'index' ? indexSymbol(code)?.name : undefined) ?? quote.name;
       this.quotes.upsert(
-        { ...quote, ...(name === undefined ? {} : { name }) },
+        { ...quote, ...(resolvedName === undefined ? {} : { name: resolvedName }) },
         this.clock.now().toISOString(),
       );
-    } else if (failure !== undefined) {
+      return;
+    }
+    if (kind !== 'stock') {
+      if (failure !== undefined && !(failure instanceof MarketDataError && failure.reason === 'not-found')) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        throw new ControlPlaneError(502, `cannot verify ${code} right now: ${message}`);
+      }
+      throw bad(`stock not found: ${code}`);
+    }
+    if (failure !== undefined) {
       this.logger.warn('stock verified but no quote yet', { code });
     }
   }
@@ -526,14 +555,17 @@ export class Daemon {
     return hit.name;
   }
 
-  /** Name (and last price when available) for a code, used to confirm the stock before adding an alert. */
+  /** Name (and last price when available) for a code, used to confirm the target before adding an alert. */
   private async lookupSymbol(raw: string): Promise<Record<string, unknown>> {
     const code = this.parseCode(raw);
-    let name: string | undefined;
-    try {
-      name = await this.lookupName(code);
-    } catch {
-      throw new ControlPlaneError(404, `stock not found: ${code}`);
+    const kind = classifySymbol(code);
+    let name: string | undefined = kind === 'index' ? indexSymbol(code)?.name : undefined;
+    if (kind === 'stock') {
+      try {
+        name = await this.lookupName(code);
+      } catch {
+        throw new ControlPlaneError(404, `stock not found: ${code}`);
+      }
     }
     let quote: Quote | undefined;
     try {
@@ -551,6 +583,7 @@ export class Daemon {
     }
     return {
       code,
+      kind,
       name: name ?? quote?.name ?? code,
       ...(quote === undefined ? {} : { price: quote.price, prevClose: quote.prevClose, ts: quote.ts }),
     };

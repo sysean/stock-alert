@@ -62,6 +62,8 @@ export interface ControlPlaneDeps {
   logs?: (limit: number, level?: 'info' | 'warn' | 'error') => unknown[] | Promise<unknown[]>;
   onUpdateSettings?: (body: unknown) => unknown | Promise<unknown>;
   onLookupSymbol?: (code: string) => unknown | Promise<unknown>;
+  /** Dashboard header: index quotes plus whole-market up/down and limit counts. */
+  overview?: Provider<unknown>;
 }
 
 export interface EnsureApiTokenOptions {
@@ -178,6 +180,7 @@ type Route =
     }
   | { name: 'alert-test'; methods: readonly ['POST']; value: string }
   | { name: 'symbol'; methods: readonly ['GET']; value: string }
+  | { name: 'overview'; methods: readonly ['GET'] }
   | { name: 'events'; methods: readonly ['GET'] }
   | { name: 'logs'; methods: readonly ['GET'] }
   | { name: 'channels'; methods: readonly ['GET'] }
@@ -221,6 +224,9 @@ function routeFor(pathname: string): Route | undefined {
   }
   if (pathname === '/channels') {
     return { name: 'channels', methods: ['GET'] };
+  }
+  if (pathname === '/overview') {
+    return { name: 'overview', methods: ['GET'] };
   }
   if (pathname === '/settings') {
     return { name: 'settings', methods: ['PATCH'] };
@@ -528,6 +534,12 @@ export class ControlPlaneServer {
           throw new HttpError(501, 'Not Implemented');
         }
         sendJson(response, 200, await this.deps.onLookupSymbol(route.value));
+        return;
+      case 'overview':
+        if (this.deps.overview === undefined) {
+          throw new HttpError(501, 'Not Implemented');
+        }
+        sendJson(response, 200, await resolveProvider(this.deps.overview));
         return;
       case 'events': {
         const limit = this.eventLimit(url.searchParams.get('limit'));
