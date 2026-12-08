@@ -13,6 +13,12 @@ export type {
 export {
   TushareSource,
 } from './tushare.js';
+export {
+  EastmoneyBoardSource,
+} from './eastmoney.js';
+export type {
+  EastmoneyBoardSourceOptions,
+} from './eastmoney.js';
 export type {
   Clock,
   TradeCalendarEntry,
