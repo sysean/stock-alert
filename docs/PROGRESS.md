@@ -50,3 +50,10 @@ node packages/cli/dist/main.js ui          # 打开 Web 仪表盘 http://127.0.0
 - daemon 的 `verifyStock` / `lookupSymbol` 只对股票走 tushare `stock_basic` 的名单校验，ETF 和指数由行情源证明存在；`/quotes` 每行带 `kind`。
 - 新增 `GET /overview`（`packages/daemon/src/overview.ts`）：指数快照 + 全市场涨跌家数与涨跌停数。涨跌家数用 tushare 名单 + Sina 全市场批量行情自己数（Sina 单请求可拿 800 个代码），30 秒缓存、休市不重扫；指数 3 秒缓存，失败时返回上一次的值。
 - 仪表盘新增大盘条，盯盘拆成"个股"（含 ETF）和"指数"两个 tab，添加对话框可选标的类型。
+
+## 2026-12-08 概念板块（PCB / CPO 等）
+
+- `isBoardCode` 认 `BK\d{4}`，归一化原样保留，`classifySymbol` 归到 index，因此板块和指数共用一块盯盘面板与同一套穿越逻辑。
+- 新增 `EastmoneyBoardSource`（`packages/sources/src/eastmoney.ts`）：`ulist.np` 取板块行情（f2 现价 / f18 昨收），`clist` 分页取约 570 个概念板块做搜索；板块目录落盘到 `~/.stock-alert/boards.json`（API 限流很凶，冷启动失败时用旧目录），请求有 12 秒截止，主机轮换重试。
+- daemon 把 `BK*` 路由到板块源、其余走原来的 Sina/tushare；新增 `GET /boards?q=` 给仪表盘做搜索。
+- 添加对话框的指数模式加了搜索框，交易所指数与概念板块分组显示。

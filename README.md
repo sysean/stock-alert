@@ -161,7 +161,7 @@ stockalert ui          # run it again with the dashboard already open: no error,
 
 - **Market strip**: the SSE Composite, SZSE Component, ChiNext, CSI 300, STAR 50, SSE 50 and CSI 500, plus whole-market up / down / flat counts and limit-up / limit-down counts. One 30px row; the counts are a full-market sweep cached for 30 seconds and left as-is outside trading hours.
 - **Stocks (and ETFs)**: one row per code with a price ladder showing the nearest level and the distance in percent. Levels within 1% are marked "接近触发"; each level says whether today's limit allows it to be touched. Codes whose levels are all out of reach are pushed to the bottom.
-- **Indices**: index alerts live on their own board, never mixed with stocks. Indices have no price limits, so the reachability tag is omitted.
+- **Indices**: index alerts live on their own board, never mixed with stocks. Indices have no price limits, so the reachability tag is omitted. The picker there also lists concept boards (types `PCB`, `CPO` to filter), so a theme like PCB or CPO can be watched and alerted exactly like an index.
 - **Alerts, events, channels, logs**: add or remove levels, toggle them, read fire and error history, send test messages, tail the daemon log.
 - The poll-interval dropdown in the header sets 5–60 seconds.
 - Shortcuts: `N` add, `/` search, `1`–`6` switch boards, `R` refresh.
@@ -175,6 +175,7 @@ stockalert ui          # run it again with the dashboard already open: no error,
 | Stock | 6 digits, optional suffix | `600519`, `000001.SZ`, `300750`, `430047.BJ` |
 | ETF / LOF | 6 digits (prefix decides the exchange) | `512800` → `512800.SH`, `159915` → `159915.SZ`, `161725` → `161725.SZ` |
 | Index | must carry the suffix | `000001.SH` 上证指数, `399001.SZ` 深证成指, `399006.SZ` 创业板指, `000300.SH` 沪深300, `000688.SH` 科创50, `000016.SH` 上证50, `000905.SH` 中证500 |
+| Concept board | `BK` + four digits | `BK0877` PCB, `BK1128` CPO概念 — any of the ~570 Eastmoney boards |
 
 ## When it checks
 

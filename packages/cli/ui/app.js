@@ -50,6 +50,8 @@ const state = {
   channels: [],
   expanded: new Set(),
   testResults: {},
+  boards: [],
+  boardsLoaded: false,
   lastPrices: new Map(),
   lastOk: null,
   sort: load('sa.sort', 'proximity'),
@@ -916,16 +918,28 @@ function selectedIndex() {
 function addTarget() {
   if (currentKind() === 'index') {
     const entry = selectedIndex();
-    if (!entry) return null;
-    const cached = state.quotes.find((q) => q.code === entry.code);
-    return {
-      code: entry.code,
-      name: entry.name,
-      kind: 'index',
-      price: typeof entry.price === 'number' ? entry.price : cached?.price ?? null,
-      prevClose: entry.prevClose ?? cached?.prevClose ?? null,
-      ts: entry.ts ?? cached?.ts ?? null,
-    };
+    if (entry) {
+      const cached = state.quotes.find((q) => q.code === entry.code);
+      return {
+        code: entry.code,
+        name: entry.name,
+        kind: 'index',
+        price: typeof entry.price === 'number' ? entry.price : cached?.price ?? null,
+        prevClose: entry.prevClose ?? cached?.prevClose ?? null,
+        ts: entry.ts ?? cached?.ts ?? null,
+      };
+    }
+    if (indexLookup !== null && indexLookup.code === form.elements.index.value) {
+      return {
+        code: indexLookup.code,
+        name: indexLookup.name,
+        kind: 'index',
+        price: indexLookup.price ?? null,
+        prevClose: indexLookup.prevClose ?? null,
+        ts: indexLookup.ts ?? null,
+      };
+    }
+    return null;
   }
   return lookup.result;
 }
@@ -999,18 +1013,75 @@ async function runLookup() {
   renderLevelHint();
 }
 
-function populateIndexSelect() {
+let indexLookup = null;
+let indexToken = 0;
+
+async function ensureBoards() {
+  if (state.boardsLoaded) return;
+  try {
+    state.boards = await api('GET', '/boards');
+  } catch {
+    state.boards = [];
+  }
+  state.boardsLoaded = true;
+}
+
+function matchingOptions() {
+  const query = ($('#add-index-filter').value ?? '').trim().toLowerCase();
+  const hit = (option) =>
+    query === '' ||
+    option.name.toLowerCase().includes(query) ||
+    option.code.toLowerCase().includes(query);
+  const indices = (state.overview?.indices ?? []).map((entry) => ({
+    code: entry.code,
+    name: entry.name,
+    kind: 'index',
+  }));
+  const boards = state.boards.map((board) => ({ code: board.code, name: board.name, kind: 'board' }));
+  return { indices: indices.filter(hit), boards: boards.filter(hit) };
+}
+
+/** One picker for exchange indices and concept boards, grouped by kind and filtered by the search box. */
+function renderIndexOptions() {
   const select = $('#add-index-select');
-  const list = [...(state.overview?.indices ?? [])];
-  const known = new Set(list.map((entry) => entry.code));
-  for (const quote of state.quotes.filter((q) => q.kind === 'index')) {
-    if (!known.has(quote.code)) {
-      list.push({ code: quote.code, name: quote.name ?? quote.code, price: quote.price });
+  const chosen = select.value;
+  const { indices, boards } = matchingOptions();
+  const groups = [];
+  if (indices.length > 0) {
+    groups.push(h('optgroup', { label: '交易所指数' }, ...indices.map((option) => (
+      h('option', { value: option.code, text: `${option.name} ${option.code}` })
+    ))));
+  }
+  if (boards.length > 0) {
+    groups.push(h('optgroup', { label: '概念板块' }, ...boards.map((option) => (
+      h('option', { value: option.code, text: `${option.name} ${option.code}` })
+    ))));
+  }
+  select.replaceChildren(...groups);
+  if (chosen !== '' && [...select.options].some((option) => option.value === chosen)) {
+    select.value = chosen;
+  }
+}
+
+async function loadIndexTarget() {
+  const code = form.elements.index.value;
+  indexLookup = null;
+  const token = (indexToken += 1);
+  if (/^BK\d{4}$/i.test(code)) {
+    setPreview($('#add-index-preview'), '', '查询中…');
+    try {
+      const found = await api('GET', `/symbols/${encodeURIComponent(code)}`);
+      if (indexToken !== token) return;
+      indexLookup = found;
+    } catch (error) {
+      if (indexToken !== token) return;
+      setPreview($('#add-index-preview'), 'bad', error.message);
+      renderLevelHint();
+      return;
     }
   }
-  select.replaceChildren(
-    ...list.map((entry) => h('option', { value: entry.code, text: `${entry.name} ${entry.code}` })),
-  );
+  renderIndexPreview();
+  renderLevelHint();
 }
 
 function renderIndexPreview() {
@@ -1024,15 +1095,17 @@ function renderIndexPreview() {
   setPreview(el, 'ok', h('strong', { text: found.name }), ` ${found.code}${price}`);
 }
 
-function setAddKind(kind) {
+async function setAddKind(kind) {
   const radio = form.querySelector(`input[name="kind"][value="${kind}"]`);
   if (radio) radio.checked = true;
   $('#add-code-field').hidden = kind === 'index';
   $('#add-index-field').hidden = kind !== 'index';
   form.elements.code.required = kind !== 'index';
   if (kind === 'index') {
-    populateIndexSelect();
-    renderIndexPreview();
+    await ensureBoards();
+    renderIndexOptions();
+    await loadIndexTarget();
+    return;
   }
   renderLevelHint();
 }
@@ -1050,17 +1123,20 @@ function openAdd(code, kind = 'stock') {
   $('#add-channels').hidden = state.channels.length < 2;
   dialog.showModal();
   if (kind === 'index') {
-    setAddKind('index');
-    if (code) {
-      const select = $('#add-index-select');
-      if ([...select.options].some((option) => option.value === code)) select.value = code;
-      renderIndexPreview();
-      renderLevelHint();
-    }
-    form.elements.level.focus();
+    void (async () => {
+      await setAddKind('index');
+      if (code) {
+        const select = $('#add-index-select');
+        if ([...select.options].some((option) => option.value === code)) {
+          select.value = code;
+          await loadIndexTarget();
+        }
+      }
+      form.elements.level.focus();
+    })();
     return;
   }
-  setAddKind('stock');
+  void setAddKind('stock');
   if (code) {
     form.elements.code.value = code.split('.')[0];
     runLookup();
@@ -1085,8 +1161,11 @@ for (const radio of form.querySelectorAll('input[name="kind"]')) {
   });
 }
 $('#add-index-select').addEventListener('change', () => {
-  renderIndexPreview();
-  renderLevelHint();
+  void loadIndexTarget();
+});
+$('#add-index-filter').addEventListener('input', () => {
+  renderIndexOptions();
+  void loadIndexTarget();
 });
 $('#open-add').addEventListener('click', () => openAdd());
 $('#add-cancel').addEventListener('click', () => dialog.close());
