@@ -324,3 +324,11 @@ dialog h2 { margin: 0; font-size: 16px; }
 .mkt-cell .v.up { color: var(--price-up); }
 .mkt-cell .v.down { color: var(--price-down); }
 .mkt-note { color: var(--text-tertiary); }
+
+/* Repository link in the status bar; always visible, unlike the shortcut footer on narrow screens. */
+.vitals .gh {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  color: var(--text-tertiary); text-decoration: none; white-space: nowrap;
+}
+.vitals .gh:hover { color: var(--text-secondary); text-decoration: underline; }
+.vitals .gh svg { flex: 0 0 auto; }

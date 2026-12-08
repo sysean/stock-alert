@@ -165,6 +165,7 @@ stockalert ui          # run it again with the dashboard already open: no error,
 - **Alerts, events, channels, logs**: add or remove levels, toggle them, read fire and error history, send test messages, tail the daemon log.
 - The poll-interval dropdown in the header sets 5–60 seconds.
 - Shortcuts: `N` add, `/` search, `1`–`6` switch boards, `R` refresh.
+- The status bar carries a GitHub link back to this repository.
 - The add dialog asks for the target type first: **stock / ETF** takes a code, **index** picks from a dropdown.
 
 ## What you can watch
