@@ -11,11 +11,14 @@ export type { HttpClient, HttpResponse } from './http.js';
 export interface SinaSourceOptions {
   http?: HttpClient;
   baseUrl?: string;
+  /** Codes per HTTP request. Sina answers ~800 in one call; 50 keeps individual polls small. */
+  batchSize?: number;
 }
 
 const DEFAULT_BASE_URL = 'https://hq.sinajs.cn';
 const REFERER = 'https://finance.sina.com.cn';
 const MAX_CODES_PER_REQUEST = 50;
+const MAX_BATCH_SIZE = 800;
 
 export function toSinaCode(code: string): string {
   const normalized = normalizeCode(code);
@@ -118,9 +121,13 @@ export class SinaSource implements MarketDataSource {
 
   private readonly baseUrl: string;
 
+  private readonly batchSize: number;
+
   public constructor(options: SinaSourceOptions = {}) {
     this.http = options.http ?? defaultHttpClient;
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const batchSize = options.batchSize ?? MAX_CODES_PER_REQUEST;
+    this.batchSize = Math.min(MAX_BATCH_SIZE, Math.max(1, Math.trunc(batchSize)));
   }
 
   public async getQuote(code: string): Promise<Quote> {
@@ -144,16 +151,19 @@ export class SinaSource implements MarketDataSource {
     const normalizedCodes = codes.map((code) => normalizeCode(code));
     const quotesByCode = new Map<string, Quote>();
 
-    for (const codeChunk of chunks(normalizedCodes, MAX_CODES_PER_REQUEST)) {
-      const sinaCodes = codeChunk.map(toSinaCode);
-      const response = await this.http.get(
-        `${this.baseUrl}/list=${sinaCodes.join(',')}`,
-        { Referer: REFERER },
-      );
+    // Chunks run concurrently: a whole-market sweep is a handful of large requests and would
+    // otherwise take seconds when each round trip is sequential.
+    const responses = await Promise.all(
+      chunks(normalizedCodes, this.batchSize).map((codeChunk) =>
+        this.http.get(`${this.baseUrl}/list=${codeChunk.map(toSinaCode).join(',')}`, {
+          Referer: REFERER,
+        }),
+      ),
+    );
+    for (const response of responses) {
       if (response.status < 200 || response.status >= 300) {
         throw new Error(`Sina request failed with status ${response.status}`);
       }
-
       const parsed = parseQuotes(decodeBody(await response.arrayBuffer()));
       for (const [code, quote] of parsed) {
         quotesByCode.set(code, quote);

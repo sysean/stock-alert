@@ -189,6 +189,21 @@ describe('SinaSource', () => {
     });
   });
 
+  it('honours a larger batch size for whole-market sweeps', async () => {
+    const codes = Array.from({ length: 120 }, (_, index) => `${String(600000 + index)}.SH`);
+    const http = new StubHttp((url) => {
+      const requested = url.split('list=')[1].split(',');
+      return responseFor(requested.map((sinaCode) => ({ sinaCode, name: 'Stock' })));
+    });
+
+    const quotes = await new SinaSource({ http, batchSize: 100 }).getQuotes(codes);
+
+    expect(quotes).toHaveLength(120);
+    expect(http.requests).toHaveLength(2);
+    expect(http.requests[0].url.split('list=')[1].split(',')).toHaveLength(100);
+    expect(http.requests[1].url.split('list=')[1].split(',')).toHaveLength(20);
+  });
+
   it('splits 51 codes into requests of 50 and 1', async () => {
     const codes = Array.from({ length: 51 }, (_, index) =>
       `${String(600000 + index)}.SH`,

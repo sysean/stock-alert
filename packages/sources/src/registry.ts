@@ -25,6 +25,8 @@ export interface SourceRegistryOptions {
   baseUrl?: string;
   realtimeBaseUrl?: string;
   sinaBaseUrl?: string;
+  /** Codes per Sina request; the whole-market breadth sweep needs a much larger batch than a poll. */
+  sinaBatchSize?: number;
   secondaryRealtime?: string;
 }
 
@@ -43,6 +45,7 @@ function createSinaOptions(options: SourceRegistryOptions): SinaSourceOptions {
   return {
     http: options.http,
     baseUrl: options.sinaBaseUrl ?? options.realtimeBaseUrl,
+    ...(options.sinaBatchSize === undefined ? {} : { batchSize: options.sinaBatchSize }),
   };
 }
 
