@@ -13,6 +13,7 @@ Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert
 - **Crossing, not thresholds** — an alert fires on the tick that crosses the level, so a price already sitting above your level stays quiet until it falls back and crosses again.
 - **Repeat policies** — `once` (then it retires), `rearm` (fires again after the price pulls back), `every` (re-fires on every crossing, with a cooldown).
 - **Stocks, ETFs and indices** — `600519`, `512800`, `000001.SH` all work; each kind is validated against its own source.
+- **Intraday preview** — every row carries a miniature session chart: the day's 5-minute bars (stocks, ETFs, exchange indices) or 1-minute bars (concept boards), the previous close as a dashed baseline, the latest price as a dot. The chart is extended by the poll itself, so the line ends at the price you are looking at.
 - **Dashboard with a market strip** — major indices, whole-market up/down counts and limit-up/limit-down counts on one 30px row, a stock board and a separate index board.
 - **Price-limit awareness** — every level is tagged "reachable today" or "cannot be touched today" from the board's own limit (10% / 20% / 30%, 5% for ST), so a typo like `--at 1500` on a ¥15 stock is obvious before it wastes a day.
 - **Native macOS notifications** — on a Mac the daemon posts a real system notification, nothing to install: the title is the stock or index name, the body is the one sentence. Console always fires; Discord is optional.
@@ -160,7 +161,7 @@ stockalert ui          # run it again with the dashboard already open: no error,
 ```
 
 - **Market strip**: the SSE Composite, SZSE Component, ChiNext, CSI 300, STAR 50, SSE 50 and CSI 500, plus whole-market up / down / flat counts and limit-up / limit-down counts. One 30px row; the counts are a full-market sweep cached for 30 seconds and left as-is outside trading hours.
-- **Stocks (and ETFs)**: one row per code with a price ladder showing the nearest level and the distance in percent. Levels within 1% are marked "接近触发"; each level says whether today's limit allows it to be touched. Codes whose levels are all out of reach are pushed to the bottom.
+- **Stocks (and ETFs)**: one row per code with a `分时` session chart and a price ladder showing the nearest level and the distance in percent. Levels within 1% are marked "接近触发"; each level says whether today's limit allows it to be touched. Codes whose levels are all out of reach are pushed to the bottom.
 - **Indices**: index alerts live on their own board, never mixed with stocks. Indices have no price limits, so the reachability tag is omitted. The picker there also lists concept boards (types `PCB`, `CPO` to filter), so a theme like PCB or CPO can be watched and alerted exactly like an index.
 - **Alerts, events, channels, logs**: add or remove levels, toggle them, read fire and error history, send test messages, tail the daemon log.
 - The poll-interval dropdown in the header sets 5–60 seconds.

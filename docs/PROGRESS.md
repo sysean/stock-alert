@@ -57,3 +57,9 @@ node packages/cli/dist/main.js ui          # 打开 Web 仪表盘 http://127.0.0
 - 新增 `EastmoneyBoardSource`（`packages/sources/src/eastmoney.ts`）：`ulist.np` 取板块行情（f2 现价 / f18 昨收），`clist` 分页取约 570 个概念板块做搜索；板块目录落盘到 `~/.stock-alert/boards.json`（API 限流很凶，冷启动失败时用旧目录），请求有 12 秒截止，主机轮换重试。
 - daemon 把 `BK*` 路由到板块源、其余走原来的 Sina/tushare；新增 `GET /boards?q=` 给仪表盘做搜索。
 - 添加对话框的指数模式加了搜索框，交易所指数与概念板块分组显示。
+
+## 2026-12-08 分时预览
+
+- 数据：个股/ETF/指数取新浪 5 分钟 K 线（`CN_MarketData.getKLineData`，一天一次够用），概念板块取东财 `trends2` 1 分钟；`IntradayService`（`packages/daemon/src/intraday.ts`）按 60 秒缓存，并把最新报价作为当前分钟的样本追加进去，曲线末端永远等于现价。
+- 接口：`GET /intraday?codes=a,b,c`，返回每只标的的 `prevClose` 与当天点位；失败时返回上一次的序列。
+- 前端：`sparkGeometry` 纯函数把点位映射到压缩后的交易时段横轴（午休不占宽度），昨收虚线、渐变填充、末端圆点；点数不足 2 个时画灰色虚线占位。
