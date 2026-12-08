@@ -36,6 +36,7 @@ import type { DaemonConfig } from './config.js';
 import { FailureMonitor } from './failure-monitor.js';
 import { Logger } from './logger.js';
 import { MarketCalendar, type TradeCalendarProvider } from './market-calendar.js';
+import { IntradayService } from './intraday.js';
 import { OverviewService } from './overview.js';
 import { acquirePidfile, removePidfile } from './pidfile.js';
 import { alertBody, alertTitle, runOnce, type MarketDataBatch } from './run-once.js';
@@ -155,6 +156,11 @@ export class Daemon {
 
   private readonly boards: EastmoneyBoardSource;
 
+  private readonly intraday: IntradayService;
+
+  /** Sina 5-minute bars; absent when a market data source is injected (tests). */
+  private sinaIntraday?: (code: string) => Promise<Array<{ time: string; price: number }>>;
+
   private notifiers: Notifier[];
 
   private readonly monitor: FailureMonitor;
@@ -207,10 +213,18 @@ export class Daemon {
           clock: this.clock,
         });
     } else {
-      const router = createMarketDataRouter(
-        // The breadth sweep asks for the whole market at once, so Sina batches are much larger than a poll.
-        createSourceRegistry({ token: this.config.secrets.tushareToken, sinaBatchSize: 800 }),
-      );
+      const registry = createSourceRegistry({
+        token: this.config.secrets.tushareToken,
+        sinaBatchSize: 800,
+      });
+      // The breadth sweep asks for the whole market at once, so Sina batches are much larger than a poll.
+      const router = createMarketDataRouter(registry);
+      const sina = registry.realtime as {
+        getIntraday?: (code: string, scale?: number, datalen?: number) => Promise<Array<{ time: string; price: number }>>;
+      };
+      if (typeof sina.getIntraday === 'function') {
+        this.sinaIntraday = (code) => sina.getIntraday!(code);
+      }
       // Concept boards (BK codes) come from Eastmoney; everything else stays on the Sina/tushare path.
       this.marketData = {
         getQuotes: async (codes: string[]) => {
@@ -240,6 +254,15 @@ export class Daemon {
           warn: (message) => this.logger.warn(message),
         });
     }
+
+    this.intraday = new IntradayService({
+      fetchSina: (code) => this.sinaIntraday?.(code) ?? Promise.resolve([]),
+      fetchBoard: (code) => this.boards.getIntraday(code),
+      quoteOf: (code) => this.quotes.get(code),
+      clock: this.clock,
+      isMarketOpen: () => this.calendar.isMarketOpen(this.clock.now()),
+      warn: (message, fields) => this.logger.warn(message, fields),
+    });
 
     this.overview = new OverviewService({
       marketData: this.marketData,
@@ -364,6 +387,7 @@ export class Daemon {
         this.quotes.list().map((quote) => ({ ...quote, kind: classifySymbol(quote.code) })),
       overview: () => this.overview.get(),
       onSearchBoards: (query) => this.boards.search(query),
+      onIntraday: (codes) => this.intraday.get(codes),
       watchlist: this.watchlist,
       alerts: () =>
         this.alerts.list().map((alert) => ({

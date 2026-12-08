@@ -66,6 +66,8 @@ export interface ControlPlaneDeps {
   overview?: Provider<unknown>;
   /** Concept boards (BK codes) matching a search term, for the add dialog. */
   onSearchBoards?: (query: string) => unknown | Promise<unknown>;
+  /** Intraday sparkline series for the requested codes. */
+  onIntraday?: (codes: string[]) => unknown | Promise<unknown>;
 }
 
 export interface EnsureApiTokenOptions {
@@ -184,6 +186,7 @@ type Route =
   | { name: 'symbol'; methods: readonly ['GET']; value: string }
   | { name: 'overview'; methods: readonly ['GET'] }
   | { name: 'boards'; methods: readonly ['GET'] }
+  | { name: 'intraday'; methods: readonly ['GET'] }
   | { name: 'events'; methods: readonly ['GET'] }
   | { name: 'logs'; methods: readonly ['GET'] }
   | { name: 'channels'; methods: readonly ['GET'] }
@@ -233,6 +236,9 @@ function routeFor(pathname: string): Route | undefined {
   }
   if (pathname === '/boards') {
     return { name: 'boards', methods: ['GET'] };
+  }
+  if (pathname === '/intraday') {
+    return { name: 'intraday', methods: ['GET'] };
   }
   if (pathname === '/settings') {
     return { name: 'settings', methods: ['PATCH'] };
@@ -546,6 +552,21 @@ export class ControlPlaneServer {
           throw new HttpError(501, 'Not Implemented');
         }
         sendJson(response, 200, await resolveProvider(this.deps.overview));
+        return;
+      case 'intraday':
+        if (this.deps.onIntraday === undefined) {
+          throw new HttpError(501, 'Not Implemented');
+        }
+        sendJson(
+          response,
+          200,
+          await this.deps.onIntraday(
+            (url.searchParams.get('codes') ?? '')
+              .split(',')
+              .map((code) => code.trim())
+              .filter((code) => code !== ''),
+          ),
+        );
         return;
       case 'boards':
         if (this.deps.onSearchBoards === undefined) {

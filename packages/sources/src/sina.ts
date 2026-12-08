@@ -1,5 +1,5 @@
 import { MarketDataError, normalizeCode } from '@stock-alert/core';
-import type { MarketDataSource, Quote } from '@stock-alert/core';
+import type { IntradayPoint, MarketDataSource, Quote } from '@stock-alert/core';
 import {
   defaultHttpClient,
   type HttpClient,
@@ -16,6 +16,7 @@ export interface SinaSourceOptions {
 }
 
 const DEFAULT_BASE_URL = 'https://hq.sinajs.cn';
+const INTRADAY_BASE = 'https://quotes.sina.cn/cn/api/openapi.php';
 const REFERER = 'https://finance.sina.com.cn';
 const MAX_CODES_PER_REQUEST = 50;
 const MAX_BATCH_SIZE = 800;
@@ -114,6 +115,13 @@ function chunks<T>(values: T[], size: number): T[][] {
   return result;
 }
 
+interface MinlinePayload {
+  result?: {
+    status?: { code?: number };
+    data?: Array<{ day?: string; close?: string }>;
+  };
+}
+
 export class SinaSource implements MarketDataSource {
   public readonly id = 'sina';
 
@@ -128,6 +136,37 @@ export class SinaSource implements MarketDataSource {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     const batchSize = options.batchSize ?? MAX_CODES_PER_REQUEST;
     this.batchSize = Math.min(MAX_BATCH_SIZE, Math.max(1, Math.trunc(batchSize)));
+  }
+
+  /**
+   * Intraday bars for one code, from Sina's 5-minute K line. The whole day is ~48 bars, so one
+   * request per code per day is enough; the dashboard fills the last stretch from the live quote.
+   */
+  public async getIntraday(code: string, scale = 5, datalen = 48): Promise<IntradayPoint[]> {
+    const normalizedCode = normalizeCode(code);
+    const response = await this.http.get(
+      `${INTRADAY_BASE}/CN_MarketData.getKLineData?symbol=${toSinaCode(normalizedCode)}&scale=${scale}&datalen=${datalen}`,
+      { Referer: REFERER },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Sina intraday request failed with status ${response.status}`);
+    }
+    const text = new TextDecoder('utf-8').decode(await response.arrayBuffer());
+    let payload: MinlinePayload;
+    try {
+      payload = JSON.parse(text) as MinlinePayload;
+    } catch {
+      throw new Error(`Sina intraday payload was not JSON for ${normalizedCode}`);
+    }
+    const rows = payload.result?.data ?? [];
+    return rows.flatMap((row) => {
+      const time = String(row.day ?? '').replace(' ', 'T').slice(0, 16).replace('T', ' ');
+      const price = Number.parseFloat(String(row.close ?? ''));
+      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(time) || !Number.isFinite(price) || price <= 0) {
+        return [];
+      }
+      return [{ time, price }];
+    });
   }
 
   public async getQuote(code: string): Promise<Quote> {

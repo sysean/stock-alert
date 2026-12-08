@@ -1,4 +1,5 @@
 import type {
+  IntradayPoint,
   MarketDataSource,
   Quote,
   SymbolInfo,
@@ -193,6 +194,28 @@ export class EastmoneyBoardSource implements MarketDataSource {
     return matched.map((board) => ({ code: board.code, name: board.name, exchange: 'EM' }));
   }
 
+  /** One-minute intraday series for a board (concept boards have no Sina feed of their own). */
+  public async getIntraday(code: string): Promise<IntradayPoint[]> {
+    const normalized = code.trim().toUpperCase();
+    const body = (await this.getJson(
+      `/api/qt/stock/trends2/get?secid=${BOARD_SECID_PREFIX}${normalized}` +
+        '&fields1=f1,f2,f3,f4&fields2=f51,f53&iscr=0&ndays=1',
+      'https://push2his.eastmoney.com',
+    )) as { data?: { trends?: string[] } | null };
+    const rows = body.data?.trends ?? [];
+    return rows.flatMap((row) => {
+      const [time, price] = row.split(',');
+      const value = Number.parseFloat(String(price));
+      if (typeof time !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(time)) {
+        return [];
+      }
+      if (!Number.isFinite(value) || value <= 0) {
+        return [];
+      }
+      return [{ time, price: value }];
+    });
+  }
+
   public async getQuote(code: string): Promise<Quote> {
     const quotes = await this.getQuotes([code]);
     const quote = quotes[0];
@@ -288,9 +311,9 @@ export class EastmoneyBoardSource implements MarketDataSource {
   }
 
   /** Rotates through the push2 hosts; the cluster answers on numbered hosts and 000s on others. */
-  private async getJson(path: string): Promise<unknown> {
+  private async getJson(path: string, onlyHost?: string): Promise<unknown> {
     let lastError: unknown;
-    for (const host of this.hosts) {
+    for (const host of onlyHost === undefined ? this.hosts : [onlyHost]) {
       try {
         const response = await this.request(`${host}${path}`);
         const text = new TextDecoder().decode(await response.arrayBuffer());

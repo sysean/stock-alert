@@ -7,6 +7,12 @@ export interface Quote {
   source: string;
 }
 
+/** One intraday sample: the close of a minute (or 5-minute) bar, `time` as "YYYY-MM-DD HH:mm". */
+export interface IntradayPoint {
+  time: string;
+  price: number;
+}
+
 export interface SymbolInfo {
   code: string;
   name: string;

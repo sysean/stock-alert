@@ -12,7 +12,9 @@ import {
   referencePrice,
   reachabilityOf,
   scaleFor,
+  sessionFraction,
   sortRows,
+  sparkGeometry,
   splitByKind,
   summarize,
 } from './model.js';
@@ -52,6 +54,7 @@ const state = {
   testResults: {},
   boards: [],
   boardsLoaded: false,
+  intraday: {},
   lastPrices: new Map(),
   lastOk: null,
   sort: load('sa.sort', 'proximity'),
@@ -266,6 +269,7 @@ function createRow(code) {
   const price = h('span', { class: 'price' });
   const fresh = h('span', { class: 'fresh' });
   const chg = h('span', { class: 'chg' });
+  const spark = h('span', { class: 'spark-cell' });
   const ladderHost = h('span', { class: 'ladder-host' });
   const lvl = h('span', { class: 'lvl-cell' });
   const dev = h('span', { class: 'dev-cell' });
@@ -285,6 +289,7 @@ function createRow(code) {
     h('span', { class: 'who' }, name, h('span', {}, codeEl, today)),
     h('span', { class: 'px' }, price, fresh),
     chg,
+    spark,
     ladderHost,
     lvl,
     dev,
@@ -293,7 +298,37 @@ function createRow(code) {
   const pin = h('button', { class: 'pin', type: 'button', 'aria-pressed': 'false', title: '置顶' });
   pin.innerHTML = PIN_SVG;
   const el = h('article', { class: 'row', 'data-code': code }, pin, head, detail);
-  return { el, pin, head, name, codeEl, today, price, fresh, chg, ladderHost, lvl, dev, detail, signature: '' };
+  return { el, pin, head, name, codeEl, today, price, fresh, chg, spark, ladderHost, lvl, dev, detail, signature: '', sparkKey: '' };
+}
+
+/** Intraday preview: a smoothed line over the compressed session axis, previous close dashed. */
+function renderSpark(parts, row) {
+  const series = state.intraday[row.code];
+  const geometry = series
+    ? sparkGeometry(series.points, series.prevClose ?? row.prevClose, 132, 30)
+    : null;
+  const key = geometry === null
+    ? 'empty'
+    : `${series.points.length}:${geometry.line.length}:${series.points.at(-1).price}`;
+  if (key === parts.sparkKey) return;
+  parts.sparkKey = key;
+  if (geometry === null) {
+    parts.spark.innerHTML =
+      '<svg class="spark flat" width="132" height="30" viewBox="0 0 132 30" aria-hidden="true">' +
+      '<line class="placeholder" x1="3" y1="15" x2="129" y2="15" stroke-dasharray="2 3"/></svg>';
+    return;
+  }
+  const baseline =
+    geometry.baselineY === null
+      ? ''
+      : `<line class="base" x1="3" x2="129" y1="${geometry.baselineY.toFixed(1)}" y2="${geometry.baselineY.toFixed(1)}" stroke-dasharray="2 3"/>`;
+  parts.spark.innerHTML =
+    `<svg class="spark ${signClass(row.changePct)}" width="132" height="30" viewBox="0 0 132 30" aria-hidden="true">` +
+    `<path class="area" d="${geometry.area}" fill="currentColor" opacity=".14"/>` +
+    baseline +
+    `<path class="line" d="${geometry.line}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<circle class="dot" cx="${geometry.lastX.toFixed(1)}" cy="${geometry.lastY.toFixed(1)}" r="2.1" fill="currentColor"/>` +
+    '</svg>';
 }
 
 function updateRow(parts, row, firedCounts) {
@@ -312,6 +347,7 @@ function updateRow(parts, row, firedCounts) {
   parts.fresh.className = `fresh${fresh.stale ? ' stale' : ''}`;
   parts.chg.textContent = formatPct(row.changePct);
   parts.chg.className = `chg ${signClass(row.changePct)}`;
+  renderSpark(parts, row);
 
   parts.el.dataset.pinned = row.pinned ? '1' : '0';
   parts.pin.setAttribute('aria-pressed', String(row.pinned));
@@ -528,7 +564,7 @@ function boardColumns() {
   return h(
     'div',
     { class: 'cols', 'aria-hidden': 'true' },
-    ...['', '名称', '现价', '涨跌', '价位标尺', '最近价位', '偏差'].map((t) => h('span', { text: t })),
+    ...['', '名称', '现价', '涨跌', '分时', '价位标尺', '最近价位', '偏差'].map((t) => h('span', { text: t })),
   );
 }
 
@@ -809,6 +845,14 @@ async function doRefresh() {
       api('GET', '/events?limit=60'),
     ]);
     Object.assign(state, { status, overview, quotes, alerts, watchlist, channels, events, lastOk: new Date() });
+    const watched = [...new Set([...watchlist.map((w) => w.code), ...alerts.map((a) => a.code)])];
+    if (watched.length > 0) {
+      try {
+        state.intraday = await api('GET', `/intraday?codes=${encodeURIComponent(watched.join(','))}`);
+      } catch {
+        // A missing sparkline is cosmetic; the board keeps working without it.
+      }
+    }
     setBanner(false);
   } catch {
     state.status = null;

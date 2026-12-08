@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import {
   buildRows,
+  sessionFraction,
+  sparkGeometry,
   changePct,
   formatPct,
   liveAlerts,
@@ -356,4 +358,37 @@ it('separates the stock board from the index board and skips limits on indices',
   expect(indexes[0].limits).toBeNull();
   expect(stocks[0].kind).toBe('etf');
   expect(stocks[1].limits).not.toBeNull();
+});
+
+it('maps the session onto a compressed axis and draws a sparkline geometry', () => {
+  expect(sessionFraction('09:30')).toBe(0);
+  expect(sessionFraction('10:30')).toBeCloseTo(0.25, 5);
+  expect(sessionFraction('11:30')).toBeCloseTo(0.5, 5);
+  expect(sessionFraction('12:30')).toBeCloseTo(0.5, 5);
+  expect(sessionFraction('13:00')).toBeCloseTo(0.5, 5);
+  expect(sessionFraction('15:00')).toBe(1);
+  expect(sessionFraction('16:00')).toBe(1);
+  expect(sessionFraction('08:00')).toBe(0);
+
+  const geometry = sparkGeometry(
+    [
+      { time: '2026-12-08 09:30', price: 100 },
+      { time: '2026-12-08 10:30', price: 101 },
+      { time: '2026-12-08 11:30', price: 99 },
+    ],
+    100,
+  );
+  if (geometry === null) {
+    throw new Error('expected a sparkline geometry');
+  }
+  expect(geometry.line.startsWith('M ')).toBe(true);
+  expect(geometry.area.endsWith('Z')).toBe(true);
+  expect(geometry.baselineY).toBeGreaterThan(0);
+  expect(geometry.lastX).toBeCloseTo(3 + 0.5 * (132 - 6), 0);
+});
+
+it('returns no geometry when there are fewer than two samples', () => {
+  expect(sparkGeometry([], 100)).toBeNull();
+  expect(sparkGeometry([{ time: '2026-12-08 09:30', price: 100 }], 100)).toBeNull();
+  expect(sparkGeometry([{ time: '2026-12-08 09:30', price: 0 }], 100)).toBeNull();
 });

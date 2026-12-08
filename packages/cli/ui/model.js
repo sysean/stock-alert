@@ -292,3 +292,90 @@ export function formatLogFields(entry) {
     .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
     .join(' ');
 }
+
+/* ---------- intraday sparkline ---------- */
+
+/**
+ * Where a clock time sits on the compressed trading-day axis: 09:30 → 0, 11:30 → 0.5,
+ * 13:00 → 0.5 (lunch does not take horizontal space), 15:00 → 1.
+ * @param {string} hhmm "HH:mm"
+ */
+export function sessionFraction(hhmm) {
+  const [hour, minute] = String(hhmm ?? '').split(':').map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+    return 0;
+  }
+  const minutes = hour * 60 + minute;
+  let elapsed;
+  if (minutes < 570) {
+    elapsed = 0; // before the open
+  } else if (minutes < 690) {
+    elapsed = minutes - 570; // 09:30–11:30
+  } else if (minutes < 780) {
+    elapsed = 120; // lunch break, pinned to the middle of the axis
+  } else if (minutes < 900) {
+    elapsed = 120 + (minutes - 780); // 13:00–15:00
+  } else {
+    elapsed = 240; // after the close
+  }
+  return Math.min(1, Math.max(0, elapsed / 240));
+}
+
+/**
+ * SVG geometry for the intraday preview: a smoothed line over the fixed session axis, the
+ * previous close as a dashed baseline, and the last sample marked with a dot.
+ * Returns null when there is nothing worth drawing (< 2 samples).
+ * @param {Array<{time:string, price:number}>} points
+ * @param {number|null|undefined} prevClose
+ */
+export function sparkGeometry(points, prevClose, width = 132, height = 30, pad = 3) {
+  const valid = (points ?? []).filter(
+    (point) =>
+      point &&
+      typeof point.price === 'number' &&
+      Number.isFinite(point.price) &&
+      point.price > 0 &&
+      typeof point.time === 'string' &&
+      point.time.length >= 16,
+  );
+  if (valid.length < 2) {
+    return null;
+  }
+  const values = valid.map((point) => point.price);
+  if (typeof prevClose === 'number' && prevClose > 0) {
+    values.push(prevClose);
+  }
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    min -= 1;
+    max += 1;
+  }
+  const innerW = width - pad * 2;
+  const innerH = height - pad * 2;
+  const xOf = (time) => pad + sessionFraction(time.slice(11, 16)) * innerW;
+  const yOf = (value) => pad + (1 - (value - min) / (max - min)) * innerH;
+
+  let line = `M ${xOf(valid[0].time).toFixed(1)} ${yOf(valid[0].price).toFixed(1)}`;
+  for (let index = 1; index < valid.length; index += 1) {
+    const px = xOf(valid[index - 1].time);
+    const py = yOf(valid[index - 1].price);
+    const cx = xOf(valid[index].time);
+    const cy = yOf(valid[index].price);
+    line += ` Q ${px.toFixed(1)} ${py.toFixed(1)} ${((px + cx) / 2).toFixed(1)} ${((py + cy) / 2).toFixed(1)}`;
+    if (index === valid.length - 1) {
+      line += ` L ${cx.toFixed(1)} ${cy.toFixed(1)}`;
+    }
+  }
+  const last = valid[valid.length - 1];
+  const lastX = xOf(last.time);
+  const lastY = yOf(last.price);
+  const area = `${line} L ${lastX.toFixed(1)} ${height} L ${xOf(valid[0].time).toFixed(1)} ${height} Z`;
+  return {
+    line,
+    area,
+    lastX,
+    lastY,
+    baselineY: typeof prevClose === 'number' && prevClose > 0 ? yOf(prevClose) : null,
+  };
+}
