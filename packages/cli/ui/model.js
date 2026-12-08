@@ -140,34 +140,51 @@ function stockReach(live) {
   return live.every((a) => a.reach === 'unreachable') ? 'unreachable' : 'unknown';
 }
 
-/** Joins the three daemon collections into one row per stock, sorted by code. */
+/**
+ * Joins the three daemon collections into one row per monitored code, sorted by code.
+ * `kind` comes from the daemon (stock / etf / index) and decides which board a row belongs to;
+ * indices have no price limits, so their reachability is left unknown.
+ */
 export function buildRows(watchlist, quotes, alerts, now = new Date()) {
   const codes = [...new Set([...watchlist.map((w) => w.code), ...alerts.map((a) => a.code)])].sort();
   return codes.map((code) => {
     const quote = quotes.find((q) => q.code === code);
     const price = quote ? quote.price : null;
     const name = quote?.name ?? null;
+    const kind = quote?.kind ?? 'stock';
     const base = { code, name, quoteTs: quote?.ts ?? null, prevClose: quote?.prevClose ?? null, price };
     const own = alerts
       .filter((a) => a.code === code)
       .sort((a, b) => b.level - a.level)
-      .map((a) => ({ ...a, reach: reachabilityOf(a.level, base, now) }));
+      .map((a) => ({
+        ...a,
+        reach: kind === 'index' ? 'unknown' : reachabilityOf(a.level, base, now),
+      }));
     const live = liveAlerts(own);
     return {
       code,
+      kind,
       pinned: watchlist.find((w) => w.code === code)?.pinned === true,
       name,
       price,
       prevClose: base.prevClose,
       changePct: quote ? changePct(quote.price, quote.prevClose) : null,
       quoteTs: base.quoteTs,
-      limits: limitRange(referencePrice(base, now), code, name),
+      limits: kind === 'index' ? null : limitRange(referencePrice(base, now), code, name),
       alerts: own,
       liveAlerts: live,
       nearest: nearestLevel(price, live),
       reach: stockReach(live),
     };
   });
+}
+
+/** Splits rows into the stock board (stocks + ETFs) and the index board. */
+export function splitByKind(rows) {
+  return {
+    stocks: rows.filter((row) => row.kind !== 'index'),
+    indexes: rows.filter((row) => row.kind === 'index'),
+  };
 }
 
 /** Signed distance of a level from the price, in percent of the price. */

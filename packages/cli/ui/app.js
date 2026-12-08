@@ -13,6 +13,7 @@ import {
   reachabilityOf,
   scaleFor,
   sortRows,
+  splitByKind,
   summarize,
 } from './model.js';
 
@@ -20,7 +21,7 @@ const REFRESH_MS = 3000;
 const REPEAT = { once: '只提醒一次', rearm: '回落后再提醒', every: '每次穿越' };
 const STATE = { armed: '待触发', fired: '已触发', disarmed: '等待回落', expired: '已用完' };
 const KIND = { fired: '触发', skipped: '跳过', error: '错误', test: '测试' };
-const TABS = ['board', 'alerts', 'events', 'channels', 'logs'];
+const TABS = ['stocks', 'indexes', 'alerts', 'events', 'channels', 'logs'];
 const LEVEL = { error: '错误', warn: '警告', info: '信息' };
 
 function load(key, fallback) {
@@ -39,8 +40,9 @@ function save(key, value) {
 }
 
 const state = {
-  tab: 'board',
+  tab: 'stocks',
   status: null,
+  overview: null,
   quotes: [],
   alerts: [],
   watchlist: [],
@@ -479,7 +481,12 @@ function detailFor(row) {
     h(
       'div',
       { class: 'detail-actions' },
-      h('button', { class: 'btn small', type: 'button', text: '添加提醒', onclick: () => openAdd(row.code) }),
+      h('button', {
+        class: 'btn small',
+        type: 'button',
+        text: '添加提醒',
+        onclick: () => openAdd(row.code, row.kind === 'index' ? 'index' : 'stock'),
+      }),
       confirmButton('移除这只股票', () => removeStock(row.code), `stock:${row.code}`),
     ),
   );
@@ -494,12 +501,22 @@ const removeStock = (code) =>
     await api('DELETE', `/watchlist/${encodeURIComponent(code)}`);
   }, `已移除 ${code}`);
 
-function emptyBoard() {
+function emptyBoard(kind = 'stocks') {
+  if (kind === 'indexes') {
+    return h(
+      'div',
+      { class: 'empty' },
+      h('h2', { text: '还没有盯的指数' }),
+      h('p', { text: '给上证、深证、创业板等指数设一个价位，穿越时后台会通知你。' }),
+      h('button', { class: 'btn primary', type: 'button', text: '添加指数提醒', onclick: () => openAdd(undefined, 'index') }),
+      h('p', { style: 'margin-top:16px' }, '指数和个股分开，互不影响。'),
+    );
+  }
   return h(
     'div',
     { class: 'empty' },
     h('h2', { text: '还没有盯的股票' }),
-    h('p', { text: '添加一个提醒价位，后台服务会在价格穿越时通知你。' }),
+    h('p', { text: '添加一个提醒价位，后台服务会在价格穿越时通知你。个股和 ETF 都可以。' }),
     h('button', { class: 'btn primary', type: 'button', text: '添加第一个提醒', onclick: () => openAdd() }),
     h('p', { style: 'margin-top:16px' }, '也可以在终端运行 ', h('code', { text: 'stockalert add 600519 --at 1500 --direction up' })),
   );
@@ -514,13 +531,24 @@ function boardColumns() {
 }
 
 function renderBoard() {
-  const panel = $('#panel-board');
   const all = buildRows(state.watchlist, state.quotes, state.alerts);
   const firedCounts = firedTodayByCode(state.events, new Date());
   renderRail(all);
+  const { stocks, indexes } = splitByKind(all);
+  renderBoardPanel('stocks', stocks, firedCounts);
+  renderBoardPanel('indexes', indexes, firedCounts);
+}
+
+function renderBoardPanel(kind, all, firedCounts) {
+  const panel = $(`#panel-${kind}`);
   if (all.length === 0) {
-    rowParts.clear();
-    panel.replaceChildren(emptyBoard());
+    for (const [code, parts] of rowParts) {
+      if (parts.el.parentElement === panel) {
+        parts.el.remove();
+        rowParts.delete(code);
+      }
+    }
+    panel.replaceChildren(emptyBoard(kind));
     return;
   }
   const rows = sortRows(filterRows(all, state.query), state.sort);
@@ -532,7 +560,7 @@ function renderBoard() {
   }
   const wanted = new Set(rows.map((r) => r.code));
   for (const [code, parts] of rowParts) {
-    if (!wanted.has(code)) {
+    if (!wanted.has(code) && parts.el.parentElement === panel) {
       parts.el.remove();
       rowParts.delete(code);
     }
@@ -549,7 +577,46 @@ function renderBoard() {
     if (anchor !== parts.el) panel.insertBefore(parts.el, anchor);
   });
   if (rows.length === 0) {
-    panel.append(h('p', { class: 'muted no-match', style: 'padding:24px 0', text: `没有匹配“${state.query}”的股票。` }));
+    panel.append(h('p', { class: 'muted no-match', style: 'padding:24px 0', text: `没有匹配“${state.query}”的标的。` }));
+  }
+}
+
+/* ---------- market strip ---------- */
+
+function renderOverview() {
+  const host = $('#mkt-indexes');
+  const data = state.overview;
+  if (!data) {
+    host.replaceChildren();
+    return;
+  }
+  host.replaceChildren(
+    ...data.indices.map((entry) =>
+      h(
+        'span',
+        { class: 'mkt-idx', title: entry.code },
+        h('span', { class: 'n', text: entry.short ?? entry.name }),
+        h('span', { class: 'p', text: entry.price === null ? '—' : num(entry.price) }),
+        h('span', { class: `c ${signClass(entry.changePct)}`, text: formatPct(entry.changePct) }),
+      ),
+    ),
+  );
+
+  const b = data.breadth;
+  const put = (id, value) => {
+    $(`#${id}`).textContent = b === null ? '—' : String(value);
+  };
+  put('b-up', b && b.up);
+  put('b-down', b && b.down);
+  put('b-flat', b && b.flat);
+  put('b-limit-up', b && b.limitUp);
+  put('b-limit-down', b && b.limitDown);
+  const note = $('#mkt-note');
+  if (b === null) {
+    note.textContent = '涨跌家数暂不可用';
+  } else {
+    const at = new Date(b.ts);
+    note.textContent = `${b.total}只 · ${Number.isNaN(at.getTime()) ? '—' : at.toLocaleTimeString('zh-CN', { hour12: false })}`;
   }
 }
 
@@ -729,15 +796,17 @@ async function doRefresh() {
   // Re-rendering would throw away a note that is being typed.
   if (editingNote) return;
   try {
-    const [status, quotes, alerts, watchlist, channels, events] = await Promise.all([
+    const [status, overview, quotes, alerts, watchlist, channels, events] = await Promise.all([
       api('GET', '/status'),
+      // The header strip must never take the board down with it.
+      api('GET', '/overview').catch(() => null),
       api('GET', '/quotes'),
       api('GET', '/alerts'),
       api('GET', '/watchlist'),
       api('GET', '/channels'),
       api('GET', '/events?limit=60'),
     ]);
-    Object.assign(state, { status, quotes, alerts, watchlist, channels, events, lastOk: new Date() });
+    Object.assign(state, { status, overview, quotes, alerts, watchlist, channels, events, lastOk: new Date() });
     setBanner(false);
   } catch {
     state.status = null;
@@ -746,6 +815,7 @@ async function doRefresh() {
     return;
   }
   renderStatusBar();
+  renderOverview();
   renderBoard();
   if (state.tab === 'alerts') renderAlerts();
   if (state.tab === 'events') renderEvents();
@@ -765,7 +835,7 @@ function selectTab(tab, focus) {
     $(`#panel-${name}`).hidden = !selected;
     if (selected && focus) button.focus();
   }
-  $('#board-tools').hidden = tab !== 'board';
+  $('#board-tools').hidden = tab !== 'stocks' && tab !== 'indexes';
   $('#events-tools').hidden = tab !== 'events';
   $('#logs-tools').hidden = tab !== 'logs';
   if (tab === 'alerts') renderAlerts();
@@ -832,10 +902,38 @@ function setPreview(el, kind, ...kids) {
   el.replaceChildren(...kids);
 }
 
+function currentKind() {
+  return form.elements.kind.value === 'index' ? 'index' : 'stock';
+}
+
+function selectedIndex() {
+  const code = form.elements.index.value;
+  const list = state.overview?.indices ?? [];
+  return list.find((entry) => entry.code === code) ?? null;
+}
+
+/** What the dialog is about right now: the looked-up stock/ETF, or the chosen index. */
+function addTarget() {
+  if (currentKind() === 'index') {
+    const entry = selectedIndex();
+    if (!entry) return null;
+    const cached = state.quotes.find((q) => q.code === entry.code);
+    return {
+      code: entry.code,
+      name: entry.name,
+      kind: 'index',
+      price: typeof entry.price === 'number' ? entry.price : cached?.price ?? null,
+      prevClose: entry.prevClose ?? cached?.prevClose ?? null,
+      ts: entry.ts ?? cached?.ts ?? null,
+    };
+  }
+  return lookup.result;
+}
+
 function renderLevelHint() {
   const el = $('#add-level-hint');
   const level = Number(form.elements.level.value);
-  const found = lookup.result;
+  const found = addTarget();
   const price = found && found.price;
   if (!Number.isFinite(level) || level <= 0 || typeof price !== 'number') {
     setPreview(el, '');
@@ -845,6 +943,10 @@ function renderLevelHint() {
   const direction = form.elements.direction.value;
   const wrongSide = (direction === 'up' && level <= price) || (direction === 'down' && level >= price);
   const where = `${level > price ? '高于' : '低于'}现价 ${Math.abs(dev).toFixed(2)}%`;
+  if (found.kind === 'index') {
+    setPreview(el, 'ok', `该价位${where}。指数没有涨跌停限制，穿越即触发。`);
+    return;
+  }
   const base = {
     code: found.code ?? form.elements.code.value.trim(),
     name: found.name ?? null,
@@ -888,27 +990,79 @@ async function runLookup() {
     if (lookup.token !== token) return;
     lookup.result = found;
     const closed = typeof found.price === 'number' ? `，最近价 ${found.price}` : '';
-    setPreview(preview, 'ok', h('strong', { text: found.name }), ` ${found.code}${closed}`);
+    const kindLabel = found.kind === 'etf' ? ' ETF' : '';
+    setPreview(preview, 'ok', h('strong', { text: found.name }), ` ${found.code}${kindLabel}${closed}`);
   } catch (error) {
     if (lookup.token !== token) return;
-    setPreview(preview, 'bad', error.status === 404 ? '没有找到这只股票，请检查代码。' : error.message);
+    setPreview(preview, 'bad', error.status === 404 ? '没有找到这只标的，请检查代码。' : error.message);
   }
   renderLevelHint();
 }
 
-function openAdd(code) {
+function populateIndexSelect() {
+  const select = $('#add-index-select');
+  const list = [...(state.overview?.indices ?? [])];
+  const known = new Set(list.map((entry) => entry.code));
+  for (const quote of state.quotes.filter((q) => q.kind === 'index')) {
+    if (!known.has(quote.code)) {
+      list.push({ code: quote.code, name: quote.name ?? quote.code, price: quote.price });
+    }
+  }
+  select.replaceChildren(
+    ...list.map((entry) => h('option', { value: entry.code, text: `${entry.name} ${entry.code}` })),
+  );
+}
+
+function renderIndexPreview() {
+  const el = $('#add-index-preview');
+  const found = addTarget();
+  if (!found) {
+    setPreview(el, '');
+    return;
+  }
+  const price = typeof found.price === 'number' ? `，最近 ${found.price}` : '';
+  setPreview(el, 'ok', h('strong', { text: found.name }), ` ${found.code}${price}`);
+}
+
+function setAddKind(kind) {
+  const radio = form.querySelector(`input[name="kind"][value="${kind}"]`);
+  if (radio) radio.checked = true;
+  $('#add-code-field').hidden = kind === 'index';
+  $('#add-index-field').hidden = kind !== 'index';
+  form.elements.code.required = kind !== 'index';
+  if (kind === 'index') {
+    populateIndexSelect();
+    renderIndexPreview();
+  }
+  renderLevelHint();
+}
+
+function openAdd(code, kind = 'stock') {
   form.reset();
   lookup = { code: '', token: lookup.token + 1, result: null };
   setPreview($('#add-preview'), '');
+  setPreview($('#add-index-preview'), '');
   setPreview($('#add-level-hint'), '');
   $('#add-error').hidden = true;
-  if (code) form.elements.code.value = code.split('.')[0];
   $('#add-channel-list').replaceChildren(
     ...state.channels.map((c) => h('label', {}, h('input', { type: 'checkbox', name: 'channel', value: c.id }), c.id)),
   );
   $('#add-channels').hidden = state.channels.length < 2;
   dialog.showModal();
+  if (kind === 'index') {
+    setAddKind('index');
+    if (code) {
+      const select = $('#add-index-select');
+      if ([...select.options].some((option) => option.value === code)) select.value = code;
+      renderIndexPreview();
+      renderLevelHint();
+    }
+    form.elements.level.focus();
+    return;
+  }
+  setAddKind('stock');
   if (code) {
+    form.elements.code.value = code.split('.')[0];
     runLookup();
     form.elements.level.focus();
   } else {
@@ -924,6 +1078,16 @@ form.elements.level.addEventListener('input', renderLevelHint);
 for (const radio of form.querySelectorAll('input[name="direction"]')) {
   radio.addEventListener('change', renderLevelHint);
 }
+for (const radio of form.querySelectorAll('input[name="kind"]')) {
+  radio.addEventListener('change', () => {
+    setAddKind(radio.value);
+    if (radio.value === 'stock') form.elements.code.focus();
+  });
+}
+$('#add-index-select').addEventListener('change', () => {
+  renderIndexPreview();
+  renderLevelHint();
+});
 $('#open-add').addEventListener('click', () => openAdd());
 $('#add-cancel').addEventListener('click', () => dialog.close());
 
@@ -936,11 +1100,13 @@ form.addEventListener('submit', async (event) => {
     error.textContent = message;
     error.hidden = false;
   };
-  if (!String(data.get('code')).trim()) return fail('请填写股票代码。');
+  const indexMode = data.get('kind') === 'index';
+  const code = indexMode ? String(data.get('index') ?? '').trim() : String(data.get('code')).trim();
+  if (!code) return fail(indexMode ? '请选择指数。' : '请填写股票代码。');
   if (!Number.isFinite(level) || level <= 0) return fail('提醒价位必须是大于 0 的数字。');
   try {
     await api('POST', '/alerts', {
-      code: String(data.get('code')).trim(),
+      code,
       level,
       direction: data.get('direction'),
       repeat: data.get('repeat'),
@@ -979,7 +1145,7 @@ document.addEventListener('keydown', (event) => {
     $('#search').focus();
   } else if (event.key === 'r' || event.key === 'R') {
     refresh();
-  } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
+  } else if (['1', '2', '3', '4', '5', '6'].includes(event.key)) {
     selectTab(TABS[Number(event.key) - 1]);
   }
 });
@@ -987,7 +1153,8 @@ document.addEventListener('keydown', (event) => {
 /* ---------- start ---------- */
 
 const initial = location.hash.slice(1);
-selectTab(TABS.includes(initial) ? initial : 'board');
+// Older links used #board for what is now the stock board.
+selectTab(TABS.includes(initial) ? initial : initial === 'board' ? 'stocks' : 'stocks');
 refresh();
 setInterval(() => {
   if (!document.hidden && !dialog.open) refresh();

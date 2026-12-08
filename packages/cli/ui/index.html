@@ -32,11 +32,23 @@
 
   <div class="banner" id="banner" role="alert" hidden></div>
 
+  <section class="market" aria-label="大盘概览">
+    <div class="mkt-indexes" id="mkt-indexes" aria-label="指数"></div>
+    <div class="mkt-breadth" aria-label="全市场涨跌家数">
+      <span class="mkt-cell"><span class="k">涨</span><span class="v up" id="b-up">—</span></span>
+      <span class="mkt-cell"><span class="k">跌</span><span class="v down" id="b-down">—</span></span>
+      <span class="mkt-cell"><span class="k">平</span><span class="v" id="b-flat">—</span></span>
+      <span class="mkt-cell"><span class="k">涨停</span><span class="v up" id="b-limit-up">—</span></span>
+      <span class="mkt-cell"><span class="k">跌停</span><span class="v down" id="b-limit-down">—</span></span>
+      <span class="mkt-note" id="mkt-note"></span>
+    </div>
+  </section>
+
   <section class="rail" aria-label="告警概览">
     <div class="mod" id="mod-near">
       <span class="mod-label">接近触发</span>
       <span class="mod-value" id="near-count">0</span>
-      <span class="mod-note">离提醒价位 1% 以内的股票</span>
+      <span class="mod-note">离提醒价位 1% 以内的标的</span>
     </div>
     <div class="mod" id="mod-fired">
       <span class="mod-label">今日触发</span>
@@ -52,7 +64,8 @@
 
   <div class="toolbar">
     <nav class="tabs" role="tablist" aria-label="页面">
-      <button role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">盯盘</button>
+      <button role="tab" id="tab-stocks" aria-controls="panel-stocks" aria-selected="true">个股</button>
+      <button role="tab" id="tab-indexes" aria-controls="panel-indexes" aria-selected="false" tabindex="-1">指数</button>
       <button role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">提醒</button>
       <button role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" tabindex="-1">事件</button>
       <button role="tab" id="tab-channels" aria-controls="panel-channels" aria-selected="false" tabindex="-1">渠道</button>
@@ -84,7 +97,8 @@
   </div>
 
   <main>
-    <section id="panel-board" role="tabpanel" aria-labelledby="tab-board"></section>
+    <section id="panel-stocks" role="tabpanel" aria-labelledby="tab-stocks"></section>
+    <section id="panel-indexes" role="tabpanel" aria-labelledby="tab-indexes" hidden></section>
     <section id="panel-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden></section>
     <section id="panel-events" role="tabpanel" aria-labelledby="tab-events" hidden></section>
     <section id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" hidden></section>
@@ -94,7 +108,7 @@
   <footer class="keys">
     <span><kbd>N</kbd> 添加提醒</span>
     <span><kbd>/</kbd> 搜索</span>
-    <span><kbd>1</kbd>–<kbd>5</kbd> 切换页面</span>
+    <span><kbd>1</kbd>–<kbd>6</kbd> 切换页面</span>
     <span><kbd>R</kbd> 立即刷新</span>
   </footer>
 
@@ -103,10 +117,22 @@
   <dialog id="add-dialog" aria-labelledby="add-title">
     <form method="dialog" id="add-form" novalidate>
       <h2 id="add-title">添加提醒</h2>
-      <label class="field">
-        <span>股票代码</span>
-        <input name="code" required inputmode="numeric" autocomplete="off" placeholder="600519 或 600519.SH">
+      <fieldset class="field">
+        <legend>标的类型</legend>
+        <div class="segmented" id="add-kind">
+          <label><input type="radio" name="kind" value="stock" checked><span>个股 / ETF</span></label>
+          <label><input type="radio" name="kind" value="index"><span>指数</span></label>
+        </div>
+      </fieldset>
+      <label class="field" id="add-code-field">
+        <span>股票 / ETF 代码</span>
+        <input name="code" inputmode="numeric" autocomplete="off" placeholder="600519、600519.SH 或 512800">
         <span class="preview" id="add-preview" aria-live="polite"></span>
+      </label>
+      <label class="field" id="add-index-field" hidden>
+        <span>指数</span>
+        <select name="index" id="add-index-select" aria-label="指数"></select>
+        <span class="preview" id="add-index-preview" aria-live="polite"></span>
       </label>
       <label class="field">
         <span>提醒价位</span>

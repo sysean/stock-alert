@@ -294,3 +294,33 @@ dialog h2 { margin: 0; font-size: 16px; }
   .needle, .switch span::after, .toast { transition: none; }
   .price.tint-up, .price.tint-down { animation: none; }
 }
+
+/* Market strip: one compact row — index chips, then whole-market up/down and limit counts. */
+.market {
+  display: flex; align-items: center; gap: calc(var(--u) * 3);
+  height: 30px; margin: 0 0 calc(var(--u) * 2); padding: 0 calc(var(--u) * 2);
+  background: var(--surface-panel); border: 1px solid var(--rule-soft); border-radius: var(--radius);
+  font-size: 12px; white-space: nowrap; overflow: hidden;
+}
+.market::-webkit-scrollbar { display: none; }
+.mkt-indexes {
+  display: flex; align-items: baseline; gap: calc(var(--u) * 3);
+  flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none;
+}
+.mkt-indexes::-webkit-scrollbar { display: none; }
+/* Fade the right edge so a clipped index reads as "scroll for more" instead of broken text. */
+.mkt-indexes { mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
+.mkt-idx { display: inline-flex; align-items: baseline; gap: calc(var(--u) * 1); }
+.mkt-idx .n { color: var(--text-tertiary); }
+.mkt-idx .p { font-variant-numeric: tabular-nums; font-weight: 600; }
+.mkt-idx .c { font-variant-numeric: tabular-nums; }
+.mkt-idx .c.up { color: var(--price-up); }
+.mkt-idx .c.down { color: var(--price-down); }
+.mkt-idx .c.flat { color: var(--text-tertiary); }
+.mkt-breadth { display: flex; align-items: baseline; gap: calc(var(--u) * 3); flex: 0 0 auto; }
+.mkt-cell { display: inline-flex; align-items: baseline; gap: 3px; }
+.mkt-cell .k { color: var(--text-tertiary); }
+.mkt-cell .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mkt-cell .v.up { color: var(--price-up); }
+.mkt-cell .v.down { color: var(--price-down); }
+.mkt-note { color: var(--text-tertiary); }

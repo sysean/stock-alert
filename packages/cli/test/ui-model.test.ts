@@ -7,6 +7,7 @@ import {
   nearestLevel,
   positionPct,
   scaleFor,
+  splitByKind,
 } from '../ui/model.js';
 
 const alert = (over: Record<string, unknown>) => ({
@@ -337,4 +338,22 @@ it('lists pinned stocks first, each group keeping the chosen order and the unrea
   expect(sortRows(rows, 'proximity').map((r) => r.code)).toEqual(['E', 'B', 'C', 'A', 'D']);
   expect(sortRows(rows, 'code').map((r) => r.code)).toEqual(['B', 'E', 'C', 'A', 'D']);
   expect(sortRows(rows, 'change').map((r) => r.code)).toEqual(['E', 'B', 'C', 'A', 'D']);
+});
+
+it('separates the stock board from the index board and skips limits on indices', () => {
+  const quotes = [
+    { code: '600519.SH', name: '贵州茅台', price: 1500, prevClose: 1480, ts: '2026-12-08T02:00:00+08:00', kind: 'stock' },
+    { code: '512800.SH', name: '银行ETF华宝', price: 0.9, prevClose: 0.907, ts: '2026-12-08T02:00:00+08:00', kind: 'etf' },
+    { code: '000001.SH', name: '上证指数', price: 3613, prevClose: 3600, ts: '2026-12-08T02:00:00+08:00', kind: 'index' },
+  ];
+  const watchlist = quotes.map((quote) => ({ code: quote.code, addedAt: '2026-12-08T00:00:00Z' }));
+  const rows = buildRows(watchlist, quotes, [alert({ code: '000001.SH', level: 3700 })]);
+  const { stocks, indexes } = splitByKind(rows);
+
+  expect(stocks.map((row: { code: string }) => row.code)).toEqual(['512800.SH', '600519.SH']);
+  expect(indexes.map((row: { code: string }) => row.code)).toEqual(['000001.SH']);
+  expect(indexes[0].kind).toBe('index');
+  expect(indexes[0].limits).toBeNull();
+  expect(stocks[0].kind).toBe('etf');
+  expect(stocks[1].limits).not.toBeNull();
 });
