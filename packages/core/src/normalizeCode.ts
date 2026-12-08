@@ -1,7 +1,9 @@
 const exchangeByPrefix: Record<string, string> = {
   '0': 'SZ',
+  '1': 'SZ',
   '3': 'SZ',
   '4': 'BJ',
+  '5': 'SH',
   '6': 'SH',
   '8': 'BJ',
   '9': 'SH',
