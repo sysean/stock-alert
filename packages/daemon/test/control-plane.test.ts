@@ -127,6 +127,9 @@ it('serves the control plane with bearer auth and injected dependencies', async 
     onCreateAlert: createAlert,
     onUpdateAlert: updateAlert,
     onDeleteAlert: deleteAlert,
+    onSearchBoards: (query: string) => [
+      { code: 'BK0877', name: `PCB ${query}`.trim(), exchange: 'EM' },
+    ],
   };
   const tokenPath = join(directory, 'daemon.token');
   const server = new ControlPlaneServer(deps, {
@@ -167,6 +170,10 @@ it('serves the control plane with bearer auth and injected dependencies', async 
     expect(await httpRequest(port, '/status', { token })).toEqual({
       status: 200,
       body: deps.status,
+    });
+    expect(await httpRequest(port, '/boards?q=PCB', { token })).toEqual({
+      status: 200,
+      body: [{ code: 'BK0877', name: 'PCB PCB', exchange: 'EM' }],
     });
     expect(await httpRequest(port, '/quotes', { token })).toEqual({
       status: 200,

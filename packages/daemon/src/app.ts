@@ -5,6 +5,7 @@ import {
   MarketDataError,
   classifySymbol,
   indexSymbol,
+  isBoardCode,
   normalizeCode,
   type Alert,
   type AlertNotification,
@@ -29,7 +30,7 @@ import {
   type MacExec,
   type SleepFn,
 } from '@stock-alert/notifiers';
-import { createMarketDataRouter, createSourceRegistry } from '@stock-alert/sources';
+import { createMarketDataRouter, createSourceRegistry, EastmoneyBoardSource } from '@stock-alert/sources';
 import { ControlPlaneError, ControlPlaneServer } from './control-plane.js';
 import type { DaemonConfig } from './config.js';
 import { FailureMonitor } from './failure-monitor.js';
@@ -152,6 +153,8 @@ export class Daemon {
 
   private readonly overview: OverviewService;
 
+  private readonly boards: EastmoneyBoardSource;
+
   private notifiers: Notifier[];
 
   private readonly monitor: FailureMonitor;
@@ -188,6 +191,10 @@ export class Daemon {
 
     const kv = new KvRepository(this.storage);
     this.kv = kv;
+    this.boards = new EastmoneyBoardSource({
+      clock: this.clock,
+      cachePath: join(options.dataDir, 'boards.json'),
+    });
     this.applySavedInterval();
     this.symbols = options.symbols;
     if (options.marketData !== undefined) {
@@ -204,7 +211,18 @@ export class Daemon {
         // The breadth sweep asks for the whole market at once, so Sina batches are much larger than a poll.
         createSourceRegistry({ token: this.config.secrets.tushareToken, sinaBatchSize: 800 }),
       );
-      this.marketData = router;
+      // Concept boards (BK codes) come from Eastmoney; everything else stays on the Sina/tushare path.
+      this.marketData = {
+        getQuotes: async (codes: string[]) => {
+          const boardCodes = codes.filter((code) => isBoardCode(code));
+          const otherCodes = codes.filter((code) => !isBoardCode(code));
+          const [quotes, boardQuotes] = await Promise.all([
+            otherCodes.length === 0 ? Promise.resolve([]) : router.getQuotes(otherCodes),
+            boardCodes.length === 0 ? Promise.resolve([]) : this.boards.getQuotes(boardCodes),
+          ]);
+          return [...quotes, ...boardQuotes];
+        },
+      };
       if (this.symbols === undefined && this.config.secrets.tushareToken !== undefined) {
         this.symbols = router;
       }
@@ -276,6 +294,7 @@ export class Daemon {
     }
     this.logger.info('daemon started', { pid: this.pid, port: this.port });
     this.backfillDone = this.backfill();
+    this.boards.warm();
     if (this.options.autoSchedule !== false) {
       this.scheduler.start();
     }
@@ -344,6 +363,7 @@ export class Daemon {
       quotes: () =>
         this.quotes.list().map((quote) => ({ ...quote, kind: classifySymbol(quote.code) })),
       overview: () => this.overview.get(),
+      onSearchBoards: (query) => this.boards.search(query),
       watchlist: this.watchlist,
       alerts: () =>
         this.alerts.list().map((alert) => ({

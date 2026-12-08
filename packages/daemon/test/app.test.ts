@@ -436,6 +436,37 @@ it('accepts ETFs and indices from the quote source and serves the dashboard over
   expect(overview.breadth).toMatchObject({ up: 1, down: 0, flat: 1, total: 2, limitUp: 0, limitDown: 0 });
 });
 
+it('serves concept boards from the board source and accepts BK codes as index alerts', async () => {
+  source.setQuote({ code: 'BK0877', name: 'PCB', price: 3066.04, prevClose: 2974.62, ts: '2026-12-08T05:00:00Z', source: 'fake' });
+  daemon = createDaemon({
+    platform: 'linux',
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    autoSchedule: false,
+    pid: 21,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const call = (path: string, init?: RequestInit) =>
+    fetch(`http://127.0.0.1:${daemon!.port}${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    });
+
+  const created = await call('/alerts', post({ code: 'BK0877', level: 3100, direction: 'up' }));
+  expect(created.status).toBe(200);
+  expect(((await created.json()) as { code: string }).code).toBe('BK0877');
+
+  const found = (await (await call('/symbols/BK0877')).json()) as Record<string, unknown>;
+  expect(found).toMatchObject({ code: 'BK0877', kind: 'index', name: 'PCB', price: 3066.04 });
+
+  const quotes = (await (await call('/quotes')).json()) as Array<{ code: string; kind: string }>;
+  expect(quotes.find((quote) => quote.code === 'BK0877')).toMatchObject({ kind: 'index' });
+});
+
 it('rejects an ETF code the quote source does not know', async () => {
   source.setQuote({ ...quote(1490, '2026-10-06T07:00:00Z'), name: 'SINA NAME' });
   const call = await withSymbols({ search: async () => list });
