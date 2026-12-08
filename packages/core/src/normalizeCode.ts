@@ -1,3 +1,5 @@
+import { isBoardCode } from './market.js';
+
 const exchangeByPrefix: Record<string, string> = {
   '0': 'SZ',
   '1': 'SZ',
@@ -10,6 +12,11 @@ const exchangeByPrefix: Record<string, string> = {
 };
 
 export function normalizeCode(code: string): string {
+  // Board codes (BK0877) have no exchange suffix of their own and stay as typed, upper-cased.
+  if (isBoardCode(code)) {
+    return code.trim().toUpperCase();
+  }
+
   const qualifiedCode = /^(\d{6})\.(SH|SZ|BJ)$/i.exec(code);
   if (qualifiedCode) {
     return `${qualifiedCode[1]}.${qualifiedCode[2].toUpperCase()}`;

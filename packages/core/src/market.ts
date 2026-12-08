@@ -24,6 +24,13 @@ export const INDEX_SYMBOLS: readonly IndexSymbol[] = [
   { code: '000905.SH', name: '中证500', short: '中证500' },
 ];
 
+/** Concept/industry boards (东方财富板块) use BK + four digits, and are quotable like an index. */
+export const BOARD_CODE_PATTERN = /^BK\d{4}$/i;
+
+export function isBoardCode(code: string): boolean {
+  return BOARD_CODE_PATTERN.test(code.trim());
+}
+
 export function indexSymbol(code: string): IndexSymbol | undefined {
   return INDEX_SYMBOLS.find((entry) => entry.code === code);
 }
@@ -37,7 +44,7 @@ export function isIndexCode(code: string): boolean {
  * 15xxxx / 16xxxx / 18xxxx fund ranges on SZSE. Everything else is treated as a stock.
  */
 export function classifySymbol(code: string): SymbolKind {
-  if (isIndexCode(code)) {
+  if (isIndexCode(code) || isBoardCode(code)) {
     return 'index';
   }
   const digits = code.slice(0, 6);

@@ -15,6 +15,8 @@ describe('normalizeCode', () => {
     ['159915', '159915.SZ'],
     ['161725', '161725.SZ'],
     ['000001.SH', '000001.SH'],
+    ['BK0877', 'BK0877'],
+    ['bk1128', 'BK1128'],
   ])('normalizes %s to %s', (input, expected) => {
     expect(normalizeCode(input)).toBe(expected);
   });

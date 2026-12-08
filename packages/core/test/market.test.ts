@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   INDEX_SYMBOLS,
   classifySymbol,
+  isBoardCode,
   indexSymbol,
   limitPctOf,
   limitPrice,
@@ -27,6 +28,10 @@ describe('classifySymbol', () => {
     expect(classifySymbol('161725.SZ')).toBe('etf');
     expect(classifySymbol('000001.SH')).toBe('index');
     expect(classifySymbol('399006.SZ')).toBe('index');
+    expect(classifySymbol('BK0877')).toBe('index');
+    expect(isBoardCode('BK1128')).toBe(true);
+    expect(isBoardCode('bk1128')).toBe(true);
+    expect(isBoardCode('600519.SH')).toBe(false);
   });
 
   it('exposes the index list with exchange-qualified codes', () => {
