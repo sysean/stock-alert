@@ -23,6 +23,9 @@
 
 ## 提醒
 
+代码可以是 6 位数字（按首位推交易所）或带后缀的 `600519.SH` / `000001.SZ` / `830047.BJ`。ETF 也能盯：`512800`（沪市）、`159915`（深市）。指数必须带后缀，可用的是 `000001.SH` 上证指数、`399001.SZ` 深证成指、`399006.SZ` 创业板指、`000300.SH` 沪深300、`000688.SH` 科创50、`000016.SH` 上证50、`000905.SH` 中证500。
+
+
 ```sh
 stockalert add 600519 --at 1500 --direction up [--repeat rearm] [--rearm 0.3] [--cooldown 900] [--channel discord mac] [--note "破前高"]
 stockalert alerts [--code 600519] [--json]     # 规则及状态：armed / fired / disarmed / expired

@@ -43,3 +43,10 @@ node packages/cli/dist/main.js ui          # 打开 Web 仪表盘 http://127.0.0
 - 打包时 workspace 包导出的是 `.ts`，必须 `noExternal: [/^@stock-alert\//]`；`better-sqlite3` 保持 external 且要在 daemon 包自己的 dependencies 里。
 - 系统类告警（连续失败）复用 `AlertNotification`，`price/level` 用占位 0、`code='system'`。
 - `HOME` 为空串时必须回退 `homedir()`（用 `||` 不是 `??`），否则数据目录会落到当前目录。
+
+## 2026-12-08 ETF / 指数 / 大盘概览
+
+- `normalizeCode` 补了 ETF 前缀（`5` → SH，`1` → SZ），`classifySymbol` 区分 stock / etf / index，`INDEX_SYMBOLS` 是内置指数表。
+- daemon 的 `verifyStock` / `lookupSymbol` 只对股票走 tushare `stock_basic` 的名单校验，ETF 和指数由行情源证明存在；`/quotes` 每行带 `kind`。
+- 新增 `GET /overview`（`packages/daemon/src/overview.ts`）：指数快照 + 全市场涨跌家数与涨跌停数。涨跌家数用 tushare 名单 + Sina 全市场批量行情自己数（Sina 单请求可拿 800 个代码），30 秒缓存、休市不重扫；指数 3 秒缓存，失败时返回上一次的值。
+- 仪表盘新增大盘条，盯盘拆成"个股"（含 ETF）和"指数"两个 tab，添加对话框可选标的类型。
