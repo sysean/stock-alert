@@ -8,9 +8,9 @@ on:
 
 jobs:
   test:
-    # macOS: better-sqlite3 ships prebuilt binaries for the runner, and the
-    # matrix tests must never reach the network, so no extra tooling is needed.
-    runs-on: macos-14
+    # Ubuntu runners ship python3/make/g++, so better-sqlite3 can compile if no
+    # prebuilt matches; the tests themselves never reach the network.
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
