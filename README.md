@@ -1,6 +1,6 @@
 # Stock Alert
 
-Price-crossing alerts for Chinese A-shares, ETFs and indices. A local daemon polls quotes during trading hours and pings you — Discord, macOS notification, or console — the moment a price **crosses** a level you set, in one plain sentence: `金健米业：上涨到 14.08 价位，请注意`.
+Price-crossing alerts for Chinese A-shares, ETFs and indices. A local daemon polls quotes during trading hours and pings you with a **native macOS notification** the moment a price **crosses** a level you set — one plain sentence, straight into Notification Center: `金健米业：上涨到 14.08 价位，请注意`. Discord and console are optional extras.
 
 Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert ui`).
 
@@ -15,7 +15,7 @@ Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert
 - **Stocks, ETFs and indices** — `600519`, `512800`, `000001.SH` all work; each kind is validated against its own source.
 - **Dashboard with a market strip** — major indices, whole-market up/down counts and limit-up/limit-down counts on one 30px row, a stock board and a separate index board.
 - **Price-limit awareness** — every level is tagged "reachable today" or "cannot be touched today" from the board's own limit (10% / 20% / 30%, 5% for ST), so a typo like `--at 1500` on a ¥15 stock is obvious before it wastes a day.
-- **Channels** — console always, macOS notification on macOS, Discord webhook or bot when configured; per-alert channel selection.
+- **Native macOS notifications** — on a Mac the daemon posts a real system notification, nothing to install: the title is the stock or index name, the body is the one sentence. Console always fires; Discord is optional.
 - **Failure alarms** — three consecutive quote failures raise an alert; a credentials/permission error raises one immediately and stops polling.
 
 ## Screenshots
@@ -23,6 +23,26 @@ Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert
 | CLI | Dashboard: index board |
 | --- | --- |
 | ![stockalert ls](docs/images/cli-ls.png) | ![Index board](docs/images/dashboard-indexes.png) |
+
+## Notifications
+
+### macOS (the default you actually feel)
+
+On macOS the daemon registers a native notification channel called `mac` automatically — no companion app, no OAuth, no bot. When a level is crossed, macOS delivers a system notification through Notification Center:
+
+- **title** is the stock or index name (`四川长虹`, `上证指数`), **body** is the one plain sentence (`上涨到 9.03 价位，请注意`, plus the note when you set one);
+- alert-level messages play the **Glass** sound; skipped and test messages stay silent;
+- it is a real Notification Center entry, so a level that fired while you were in a meeting is still waiting for you afterwards.
+
+![macOS system notifications](docs/images/macos-notifications.png)
+
+macOS credits these to `Script Editor`, because they are posted through `osascript` — the name in the title is what tells you which code fired. The message text travels as `argv`, never interpolated into AppleScript, so a Chinese name or a quote inside a note can't break the call. If macOS blocks the notification (permission switched off), confirm it with `stockalert channels test mac` — the send reports the failure instead of silently swallowing it.
+
+Nothing to configure: with no `~/.stock-alert/.env` at all, you still get console output plus these notifications.
+
+### Discord (optional)
+
+If you want alerts on your phone or in a team channel, put `DISCORD_WEBHOOK_URL` (or `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID`) in `~/.stock-alert/.env`; the channel then shows up alongside `console` and `mac`. Any single alert can be restricted with `--channel mac` or `--channel discord`.
 
 ## Install
 
