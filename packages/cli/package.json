@@ -12,5 +12,6 @@
   },
   "scripts": {
     "build": "tsup"
-  }
+  },
+  "license": "MIT"
 }

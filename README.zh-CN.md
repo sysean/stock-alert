@@ -1,5 +1,8 @@
 # Stock Alert
 
+[![ci](https://github.com/sysean/stock-alert/actions/workflows/ci.yml/badge.svg)](https://github.com/sysean/stock-alert/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A 股价位提醒工具：后台服务在交易时段轮询行情，价格**穿越**你设的价位时，直接用 **macOS 系统通知**提醒你——一句话推到通知中心，例如「金健米业：上涨到 14.08 价位，请注意」。Discord 和控制台是附加选项。
 
 支持个股、ETF 和指数。提供两种用法：命令行 `stockalert`，以及本地网页仪表盘（`stockalert ui`）。

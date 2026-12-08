@@ -1,5 +1,8 @@
 # Stock Alert
 
+[![ci](https://github.com/sysean/stock-alert/actions/workflows/ci.yml/badge.svg)](https://github.com/sysean/stock-alert/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Price-crossing alerts for Chinese A-shares, ETFs and indices. A local daemon polls quotes during trading hours and pings you with a **native macOS notification** the moment a price **crosses** a level you set — one plain sentence, straight into Notification Center: `金健米业：上涨到 14.08 价位，请注意`. Discord and console are optional extras.
 
 Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert ui`).

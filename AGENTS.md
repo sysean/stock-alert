@@ -1,5 +1,7 @@
 # AGENTS.md — stock-alert
 
+> Notes for AI coding agents working in this repository (written in Chinese). Human contributors can read `README.md` and the docs under `docs/` instead; the rules below still describe how changes are expected to be made.
+
 ## 交互约定
 - 和我交互用中文；代码、变量名、commit message、注释用英文。
 

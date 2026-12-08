@@ -12,5 +12,6 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@stock-alert/core": "workspace:*"
-  }
+  },
+  "license": "MIT"
 }
