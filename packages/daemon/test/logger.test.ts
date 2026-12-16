@@ -22,6 +22,14 @@ it('redacts known secrets, bearer tokens and discord webhook urls', () => {
   expect(out).toContain('[REDACTED]');
 });
 
+it('redacts feishu and lark webhook urls', () => {
+  const out = redact(
+    'POST https://open.feishu.cn/open-apis/bot/v2/hook/feishu-part and https://open.larksuite.com/open-apis/bot/v2/hook/lark-part',
+  );
+  expect(out).not.toContain('feishu-part');
+  expect(out).not.toContain('lark-part');
+});
+
 it('ignores empty secrets when redacting', () => {
   expect(redact('hello', [''])).toBe('hello');
 });

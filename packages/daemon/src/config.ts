@@ -21,6 +21,8 @@ const secretsSchema = z.object({
   discordWebhookUrl: z.string().optional(),
   discordBotToken: z.string().optional(),
   discordChannelId: z.string().optional(),
+  feishuWebhookUrl: z.string().optional(),
+  feishuSecret: z.string().optional(),
   apiToken: z.string().optional(),
 });
 
@@ -39,11 +41,15 @@ const secretKeys = new Set([
   'discordWebhookUrl',
   'discordBotToken',
   'discordChannelId',
+  'feishuWebhookUrl',
+  'feishuSecret',
   'apiToken',
   'TUSHARE_TOKEN',
   'DISCORD_WEBHOOK_URL',
   'DISCORD_BOT_TOKEN',
   'DISCORD_CHANNEL_ID',
+  'FEISHU_WEBHOOK_URL',
+  'FEISHU_SECRET',
   'STOCKALERT_API_TOKEN',
 ]);
 
@@ -127,6 +133,10 @@ function envConfig(env: Record<string, string | undefined>): Record<string, unkn
       ...(env.DISCORD_CHANNEL_ID === undefined
         ? {}
         : { discordChannelId: env.DISCORD_CHANNEL_ID }),
+      ...(env.FEISHU_WEBHOOK_URL === undefined
+        ? {}
+        : { feishuWebhookUrl: env.FEISHU_WEBHOOK_URL }),
+      ...(env.FEISHU_SECRET === undefined ? {} : { feishuSecret: env.FEISHU_SECRET }),
       ...(env.STOCKALERT_API_TOKEN === undefined
         ? {}
         : { apiToken: env.STOCKALERT_API_TOKEN }),

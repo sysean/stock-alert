@@ -5,7 +5,7 @@
 ```
 packages/core        领域模型、端口、穿越状态机、SQLite 存储（无网络、无进程副作用）
 packages/sources     行情源适配器：新浪（实时）、tushare（股票列表/日历/日线）、fake
-packages/notifiers   通知适配器：console、discord（webhook|bot）、mac；重试与投递落账
+packages/notifiers   通知适配器：console、discord（webhook|bot）、feishu、mac、windows；重试与投递落账
 packages/daemon      stockalertd：配置、轮询、调度、控制面 HTTP、日志、pidfile
 packages/cli         stockalert：命令行客户端 + 本地仪表盘服务（ui/ 下是纯 HTML/CSS/JS）
 ```
@@ -64,4 +64,4 @@ packages/cli         stockalert：命令行客户端 + 本地仪表盘服务（u
 ## 进程
 
 - `daemon.pid` 防止重复启动；SIGTERM/SIGINT 优雅退出（停调度器、等待进行中的轮询、关库、删 pidfile）。
-- 日志按天轮转，写入前脱敏 token、Bearer 头和 Discord webhook 地址。
+- 日志按天轮转，写入前脱敏 token、Bearer 头和 Discord / 飞书 webhook 地址。

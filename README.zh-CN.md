@@ -3,7 +3,7 @@
 [![ci](https://github.com/sysean/stock-alert/actions/workflows/ci.yml/badge.svg)](https://github.com/sysean/stock-alert/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A 股价位提醒工具：后台服务在交易时段轮询行情，价格**穿越**你设的价位时，直接用 **macOS 系统通知**提醒你——一句话推到通知中心，例如「金健米业：上涨到 14.08 价位，请注意」。Discord 和控制台是附加选项。
+A 股价位提醒工具：后台服务在交易时段轮询行情，价格**穿越**你设的价位时，直接用 **macOS 系统通知**提醒你——一句话推到通知中心，例如「金健米业：上涨到 14.08 价位，请注意」。Windows 上则是系统 Toast 通知。飞书、Discord 和控制台是附加选项。
 
 支持个股、ETF 和指数。提供两种用法：命令行 `stockalert`，以及本地网页仪表盘（`stockalert ui`）。
 
@@ -19,7 +19,7 @@ A 股价位提醒工具：后台服务在交易时段轮询行情，价格**穿�
 - **分时预览**：每行一条当天走势小图——个股、ETF、交易所指数用 5 分钟 K 线，概念板块用 1 分钟数据；昨收是虚线基准，最新价是末端圆点。曲线的最后一截由轮询补上，所以你看到的线一直画到当前价。
 - **仪表盘带大盘条**：七大指数 + 全市场涨跌家数 + 涨停/跌停家数压在一行 30px 里；个股和指数分成两块互不干扰。
 - **涨跌停感知**：每个价位都标着「今日可触达 / 今日无法触达」，按板块规则（10% / 20% / 30%，主板 ST 5%）估算，`--at 1500` 这种笔误当场就能看出来。
-- **macOS 原生通知**：在 Mac 上 daemon 自动挂一个系统通知渠道，不用装任何配套 app——标题是股票或指数名字，正文就是那一句话。控制台始终有，Discord 可选。
+- **系统原生通知**：daemon 自动识别操作系统，挂上对应的系统通知渠道，不用装任何配套 app——macOS 走通知中心，Windows 走 Toast。标题是股票或指数名字，正文就是那一句话。控制台始终有，飞书和 Discord 可选。
 - **故障告警**：行情连续失败 3 次发一条告警；凭据报权限错误立刻告警并停止轮询。
 
 ## 截图
@@ -44,9 +44,17 @@ macOS 上 daemon 会自动注册一个叫 `mac` 的原生通知渠道——不�
 
 零配置也能用：连 `~/.stock-alert/.env` 都没有时，你依然有控制台输出加这些系统通知。
 
+### Windows
+
+在 Windows 上同样是自动的，渠道叫 `windows`：daemon 发现自己跑在 Windows 上，就通过 Windows PowerShell（Windows 10/11 自带，不用装）弹系统 Toast 通知。标题、正文和 macOS 一样；告警带默认提示音，其他消息静音。通知来源显示为 Windows PowerShell。消息文本经环境变量传给 PowerShell，并作为纯文本节点插入，不会被当成脚本或 Toast XML 解析。用 `stockalert channels test windows` 可以确认能否弹出。
+
+### 飞书（可选）
+
+想把提醒发到飞书群，就在群里添加一个**自定义机器人**，把它的 webhook 地址写进 `~/.stock-alert/.env` 的 `FEISHU_WEBHOOK_URL`；如果机器人开了"签名校验"，再把密钥写进 `FEISHU_SECRET`。`feishu` 渠道会自动出现，发一张消息卡片：标题是名称（上涨红、下跌绿），正文是那句话。如果安全设置用的是"自定义关键词"，选一个消息里一定有的词，例如 `价位`。
+
 ### Discord（可选）
 
-想把提醒发到手机或群里，就把 `DISCORD_WEBHOOK_URL`（或 `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID`）写进 `~/.stock-alert/.env`，这个渠道就会和 `console`、`mac` 并列出现。单条提醒可以用 `--channel mac` 或 `--channel discord` 限定渠道。
+想把提醒发到手机或群里，就把 `DISCORD_WEBHOOK_URL`（或 `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID`）写进 `~/.stock-alert/.env`，这个渠道就会和 `console`、系统通知渠道并列出现。单条提醒可以用 `--channel mac` 或 `--channel discord` 限定渠道。
 
 ## 安装
 
@@ -54,7 +62,7 @@ macOS 上 daemon 会自动注册一个叫 `mac` 的原生通知渠道——不�
 
 - **Node 22 或更高版本**（`node -v` 查看）
 - **pnpm**（没有的话：`npm install -g pnpm`）
-- macOS 上会自动启用系统通知；Linux 上也能用，只是没有系统通知渠道
+- macOS 和 Windows 上会自动启用系统通知；Linux 上也能用，只是没有系统通知渠道
 
 ### 一键安装
 
@@ -100,13 +108,14 @@ rm -rf ~/.stock-alert          # 可选：删除你的提醒、日志和密钥
 
 ### 1. 配置密钥（可选，但建议）
 
-没有任何配置也能跑：行情用新浪，通知只有控制台和 macOS 系统通知。要接 Discord、或者用 tushare 校验股票代码，把凭据写进 `~/.stock-alert/.env`（**不要提交到 git**）：
+没有任何配置也能跑：行情用新浪，通知只有控制台和系统通知（macOS / Windows）。要接飞书、Discord，或者用 tushare 校验股票代码，把凭据写进 `~/.stock-alert/.env`（**不要提交到 git**）：
 
 ```sh
 mkdir -p ~/.stock-alert && chmod 700 ~/.stock-alert
 cat > ~/.stock-alert/.env <<'ENV'
 TUSHARE_TOKEN=你的 tushare token
 DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
 ENV
 chmod 600 ~/.stock-alert/.env
 ```
@@ -116,6 +125,8 @@ chmod 600 ~/.stock-alert/.env
 | `TUSHARE_TOKEN` | 添加提醒时校验代码是否存在、取股票名称；没有则退回新浪 |
 | `DISCORD_WEBHOOK_URL` | 用 Discord webhook 发通知 |
 | `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID` | 或者用 Discord bot 发通知（channel id 是纯数字） |
+| `FEISHU_WEBHOOK_URL` | 用飞书自定义机器人发通知 |
+| `FEISHU_SECRET` | 机器人开了"签名校验"时的密钥 |
 
 改完运行 `stockalert daemon restart`。完整配置见[配置参考](docs/config-reference.md)。
 

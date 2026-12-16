@@ -14,10 +14,13 @@ import { join } from 'node:path';
 const REDACTED = '[REDACTED]';
 const BEARER = /(Bearer\s+)[^\s"']+/gi;
 const DISCORD_WEBHOOK = /https?:\/\/[^\s"']*\/api\/webhooks\/[^\s"']+/gi;
+const FEISHU_WEBHOOK = /https?:\/\/[^\s"']*\/open-apis\/bot\/v2\/hook\/[^\s"']+/gi;
 const ROTATED = /^daemon\.log\.(\d{4}-\d{2}-\d{2})$/;
 
 export function redact(text: string, secrets: readonly string[] = []): string {
-  let out = text.replace(DISCORD_WEBHOOK, REDACTED).replace(BEARER, `$1${REDACTED}`);
+  let out = text
+    .replace(DISCORD_WEBHOOK, REDACTED)
+    .replace(FEISHU_WEBHOOK, REDACTED).replace(BEARER, `$1${REDACTED}`);
   for (const secret of secrets) {
     if (secret !== '') {
       out = out.split(secret).join(REDACTED);

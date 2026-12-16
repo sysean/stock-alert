@@ -355,6 +355,55 @@ it('adds a macOS channel on darwin and puts the stock name in test notifications
   expect(lines.join('\n')).toContain('贵州茅台');
 });
 
+it('adds a Windows channel on win32 and sends test notifications through it', async () => {
+  const shown: Array<Record<string, string>> = [];
+  daemon = createDaemon({
+    config: configSchema.parse({}),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    consoleSink: (line) => lines.push(line),
+    platform: 'win32',
+    windowsExec: async (_file, _args, env) => void shown.push(env),
+    autoSchedule: false,
+    pid: 13,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const call = (path: string, init?: RequestInit) =>
+    fetch(`http://127.0.0.1:${daemon!.port}${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    });
+  expect(((await (await call('/channels')).json()) as Array<{ id: string }>).map((c) => c.id)).toEqual([
+    'console',
+    'windows',
+  ]);
+  expect((await call('/channels/windows/test', { method: 'POST' })).status).toBe(200);
+  expect(shown).toHaveLength(1);
+  expect(shown[0]?.STOCKALERT_TOAST_TITLE).toBeDefined();
+});
+
+it('adds the Feishu channel when a Feishu webhook is configured', async () => {
+  daemon = createDaemon({
+    config: configSchema.parse({
+      secrets: { feishuWebhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test-hook' },
+    }),
+    dataDir: dir,
+    marketData: source,
+    calendar: { isMarketOpen: async () => true },
+    platform: 'linux',
+    autoSchedule: false,
+    pid: 14,
+    isAlive: () => false,
+  });
+  await daemon.start({ port: 0 });
+  const token = (await readFile(join(dir, 'daemon.token'), 'utf8')).trim();
+  const res = await fetch(`http://127.0.0.1:${daemon.port}/channels`, { headers: { authorization: `Bearer ${token}` } });
+  expect(((await res.json()) as Array<{ id: string }>).map((c) => c.id)).toEqual(['console', 'feishu']);
+});
+
 it('does not add the macOS channel on other platforms', async () => {
   daemon = createDaemon({
     config: configSchema.parse({}),

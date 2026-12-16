@@ -38,6 +38,8 @@
 | `TUSHARE_TOKEN` | `secrets.tushareToken` | 校验代码和取名称；没有则退回新浪。交易日历也用它，没有时退化为"周一至周五" |
 | `DISCORD_WEBHOOK_URL` | `secrets.discordWebhookUrl` | 必须是 `discord.com` 或 `discordapp.com` 的 `/api/webhooks/` 地址 |
 | `DISCORD_BOT_TOKEN` / `DISCORD_CHANNEL_ID` | `secrets.discordBotToken` / `discordChannelId` | bot 方式；`DISCORD_CHANNEL_ID` 为纯数字 |
+| `FEISHU_WEBHOOK_URL` | `secrets.feishuWebhookUrl` | 飞书自定义机器人地址，必须是 `https://open.feishu.cn`（或 `open.larksuite.com`）的 `/open-apis/bot/v2/hook/` 地址 |
+| `FEISHU_SECRET` | `secrets.feishuSecret` | 机器人开了"签名校验"时填它给的密钥；没开就不用填 |
 
 ## 通知渠道
 
@@ -45,7 +47,11 @@
 | --- | --- | --- |
 | `console` | 默认 | 输出到 daemon 的标准输出 |
 | `mac` | macOS 上自动启用 | 系统通知（经 `osascript`），告警带提示音。首次可能需要在 系统设置 → 通知 里允许"脚本编辑器" |
+| `windows` | Windows 上自动启用 | 系统 Toast 通知（经 Windows PowerShell 调 WinRT），告警带提示音、其他消息静音。通知来源显示为 Windows PowerShell；被关掉时在 设置 → 系统 → 通知 里打开 |
 | `discord` | 配了 webhook 或 bot 凭据时自动启用 | 只配 bot token 时用 bot 方式，否则用 webhook；也可在 `notifiers` 里写 `{"id":"discord","transport":"bot"}` 指定 |
+| `feishu` | 配了 `FEISHU_WEBHOOK_URL` 时自动启用 | 发一张消息卡片：标题是名称，正文是那句话；上涨红、下跌绿、其他蓝。机器人的安全设置推荐用"签名校验"；用"自定义关键词"时关键词要能命中正文（例如"价位"） |
+
+系统通知渠道按 daemon 所在的操作系统自动选择：macOS 用 `mac`，Windows 用 `windows`，其他系统没有系统通知渠道。
 
 每条提醒可以用 `--channel` 指定渠道；不指定表示全部渠道。通知失败会按 1s、5s、30s 退避重试，结果记在投递记录里。
 

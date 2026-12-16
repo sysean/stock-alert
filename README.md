@@ -3,7 +3,7 @@
 [![ci](https://github.com/sysean/stock-alert/actions/workflows/ci.yml/badge.svg)](https://github.com/sysean/stock-alert/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Price-crossing alerts for Chinese A-shares, ETFs and indices. A local daemon polls quotes during trading hours and pings you with a **native macOS notification** the moment a price **crosses** a level you set — one plain sentence, straight into Notification Center: `金健米业：上涨到 14.08 价位，请注意`. Discord and console are optional extras.
+Price-crossing alerts for Chinese A-shares, ETFs and indices. A local daemon polls quotes during trading hours and pings you with a **native macOS notification** the moment a price **crosses** a level you set — one plain sentence, straight into Notification Center: `金健米业：上涨到 14.08 价位，请注意`. On Windows it is a native toast instead. Feishu, Discord and console are optional extras.
 
 Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert ui`).
 
@@ -19,7 +19,7 @@ Two ways to use it: the `stockalert` CLI, and a local web dashboard (`stockalert
 - **Intraday preview** — every row carries a miniature session chart: the day's 5-minute bars (stocks, ETFs, exchange indices) or 1-minute bars (concept boards), the previous close as a dashed baseline, the latest price as a dot. The chart is extended by the poll itself, so the line ends at the price you are looking at.
 - **Dashboard with a market strip** — major indices, whole-market up/down counts and limit-up/limit-down counts on one 30px row, a stock board and a separate index board.
 - **Price-limit awareness** — every level is tagged "reachable today" or "cannot be touched today" from the board's own limit (10% / 20% / 30%, 5% for ST), so a typo like `--at 1500` on a ¥15 stock is obvious before it wastes a day.
-- **Native macOS notifications** — on a Mac the daemon posts a real system notification, nothing to install: the title is the stock or index name, the body is the one sentence. Console always fires; Discord is optional.
+- **Native system notifications** — the daemon detects the OS and posts a real system notification, nothing to install: Notification Center on macOS, a toast on Windows. The title is the stock or index name, the body is the one sentence. Console always fires; Feishu and Discord are optional.
 - **Failure alarms** — three consecutive quote failures raise an alert; a credentials/permission error raises one immediately and stops polling.
 
 ## Screenshots
@@ -44,9 +44,17 @@ macOS credits these to `Script Editor`, because they are posted through `osascri
 
 Nothing to configure: with no `~/.stock-alert/.env` at all, you still get console output plus these notifications.
 
+### Windows
+
+On Windows the same thing happens with a channel called `windows`: the daemon notices it is running on Windows and posts a native toast through Windows PowerShell (built into Windows 10/11, nothing to install). Title and body are the same as on macOS; alerts play the default notification sound, everything else is silent. The toast is credited to Windows PowerShell. The text reaches PowerShell through environment variables and is inserted as plain text nodes, so it is never parsed as a script or as toast XML. Check it with `stockalert channels test windows`.
+
+### Feishu (optional)
+
+To get alerts in a Feishu (Lark) group, add a **custom bot** to the group and put its webhook in `~/.stock-alert/.env` as `FEISHU_WEBHOOK_URL`. If you turned on the bot's signature check, also set `FEISHU_SECRET`. The `feishu` channel then appears automatically and posts a card: the name as the header (red for up, green for down), the sentence as the body. If you secure the bot with a keyword instead, pick one that the message contains, such as `价位`.
+
 ### Discord (optional)
 
-If you want alerts on your phone or in a team channel, put `DISCORD_WEBHOOK_URL` (or `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID`) in `~/.stock-alert/.env`; the channel then shows up alongside `console` and `mac`. Any single alert can be restricted with `--channel mac` or `--channel discord`.
+If you want alerts on your phone or in a team channel, put `DISCORD_WEBHOOK_URL` (or `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID`) in `~/.stock-alert/.env`; the channel then shows up alongside `console` and the system channel. Any single alert can be restricted with `--channel mac` or `--channel discord`.
 
 ## Install
 
@@ -54,7 +62,7 @@ If you want alerts on your phone or in a team channel, put `DISCORD_WEBHOOK_URL`
 
 - **Node 22+** (`node -v`)
 - **pnpm** (`npm install -g pnpm`)
-- macOS gets native notifications for free; Linux works but has no system-notification channel
+- macOS and Windows get native notifications for free; Linux works but has no system-notification channel
 
 ### One command
 
@@ -100,13 +108,14 @@ rm -rf ~/.stock-alert          # optional: alerts, logs and secrets
 
 ### 1. Secrets (optional, recommended)
 
-It runs with no configuration at all: quotes come from Sina, notifications limited to console and macOS. For Discord, or for tushare-backed code validation, put credentials in `~/.stock-alert/.env` (**never commit it**):
+It runs with no configuration at all: quotes come from Sina, notifications limited to console and the system channel (macOS / Windows). For Feishu or Discord, or for tushare-backed code validation, put credentials in `~/.stock-alert/.env` (**never commit it**):
 
 ```sh
 mkdir -p ~/.stock-alert && chmod 700 ~/.stock-alert
 cat > ~/.stock-alert/.env <<'ENV'
 TUSHARE_TOKEN=your tushare token
 DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
 ENV
 chmod 600 ~/.stock-alert/.env
 ```
@@ -116,6 +125,8 @@ chmod 600 ~/.stock-alert/.env
 | `TUSHARE_TOKEN` | Validates codes and supplies names when adding an alert; without it the quote source answers instead |
 | `DISCORD_WEBHOOK_URL` | Send notifications through a Discord webhook |
 | `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID` | Or send through a Discord bot (the channel id is numeric) |
+| `FEISHU_WEBHOOK_URL` | Send notifications through a Feishu (Lark) custom bot |
+| `FEISHU_SECRET` | The bot's signing secret, if its signature check is on |
 
 Run `stockalert daemon restart` after editing. Full reference: [configuration](docs/config-reference.md).
 

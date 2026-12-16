@@ -57,6 +57,8 @@ it('reads secrets from environment only and ignores secrets in JSON files', asyn
       DISCORD_WEBHOOK_URL: 'https://discord.example/webhook',
       DISCORD_BOT_TOKEN: 'env-bot-token',
       DISCORD_CHANNEL_ID: 'channel-1',
+      FEISHU_WEBHOOK_URL: 'https://open.feishu.cn/open-apis/bot/v2/hook/env-hook',
+      FEISHU_SECRET: 'env-feishu-secret',
       STOCKALERT_API_TOKEN: 'api-token',
     },
     readFile: reader({
@@ -65,6 +67,8 @@ it('reads secrets from environment only and ignores secrets in JSON files', asyn
         discordWebhookUrl: 'file-webhook',
         discordBotToken: 'file-bot',
         discordChannelId: 'file-channel',
+        feishuWebhookUrl: 'file-feishu-hook',
+        feishuSecret: 'file-feishu-secret',
         apiToken: 'file-api-token',
       }),
       '/project/stock-alert.config.json': JSON.stringify({
@@ -78,6 +82,8 @@ it('reads secrets from environment only and ignores secrets in JSON files', asyn
     discordWebhookUrl: 'https://discord.example/webhook',
     discordBotToken: 'env-bot-token',
     discordChannelId: 'channel-1',
+    feishuWebhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/env-hook',
+    feishuSecret: 'env-feishu-secret',
     apiToken: 'api-token',
   });
 });

@@ -26,9 +26,12 @@ import {
   createDefaultNotifierRegistry,
   DiscordNotifier,
   dispatchNotification,
+  FeishuNotifier,
   MacNotifier,
+  WindowsNotifier,
   type MacExec,
   type SleepFn,
+  type WindowsExec,
 } from '@stock-alert/notifiers';
 import { createMarketDataRouter, createSourceRegistry, EastmoneyBoardSource } from '@stock-alert/sources';
 import { ControlPlaneError, ControlPlaneServer } from './control-plane.js';
@@ -57,9 +60,10 @@ export interface DaemonOptions {
   isAlive?: (pid: number) => boolean;
   /** Set to false to drive polling manually through `tick()` (tests). */
   autoSchedule?: boolean;
-  /** macOS gets a native notification channel automatically. */
+  /** macOS and Windows get a native notification channel automatically. */
   platform?: NodeJS.Platform;
   macExec?: MacExec;
+  windowsExec?: WindowsExec;
   /** Called after `POST /daemon/shutdown` has been answered. */
   onShutdownRequested?: () => void;
   reloadConfig?: () => Promise<DaemonConfig>;
@@ -79,10 +83,24 @@ function bad(message: string): ControlPlaneError {
   return new ControlPlaneError(400, message);
 }
 
+interface DesktopOptions {
+  platform?: NodeJS.Platform;
+  macExec?: MacExec;
+  windowsExec?: WindowsExec;
+}
+
+/** The native notification channel for the running OS, if there is one. */
+function desktopChannel(platform: NodeJS.Platform): 'mac' | 'windows' | undefined {
+  if (platform === 'darwin') {
+    return 'mac';
+  }
+  return platform === 'win32' ? 'windows' : undefined;
+}
+
 function buildNotifiers(
   config: DaemonConfig,
   consoleSink?: (line: string) => void,
-  mac: { platform?: NodeJS.Platform; exec?: MacExec } = {},
+  desktop: DesktopOptions = {},
 ): Notifier[] {
   const registry = createDefaultNotifierRegistry({ consoleSink });
   const { secrets } = config;
@@ -102,15 +120,32 @@ function buildNotifiers(
         env: {},
       }),
   );
-  registry.register('mac', () => new MacNotifier({ platform: mac.platform, exec: mac.exec }));
+  registry.register(
+    'feishu',
+    () =>
+      new FeishuNotifier({
+        webhookUrl: secrets.feishuWebhookUrl,
+        secret: secrets.feishuSecret,
+        env: {},
+      }),
+  );
+  registry.register('mac', () => new MacNotifier({ platform: desktop.platform, exec: desktop.macExec }));
+  registry.register(
+    'windows',
+    () => new WindowsNotifier({ platform: desktop.platform, exec: desktop.windowsExec }),
+  );
   const entries = [...config.notifiers];
-  if ((mac.platform ?? process.platform) === 'darwin' && !entries.some((entry) => entry.id === 'mac')) {
-    entries.push({ id: 'mac' });
+  const native = desktopChannel(desktop.platform ?? process.platform);
+  if (native !== undefined && !entries.some((entry) => entry.id === native)) {
+    entries.push({ id: native });
   }
   const discordConfigured =
     secrets.discordWebhookUrl !== undefined || secrets.discordBotToken !== undefined;
   if (discordConfigured && !entries.some((entry) => entry.id === 'discord')) {
     entries.push({ id: 'discord' });
+  }
+  if (secrets.feishuWebhookUrl !== undefined && !entries.some((entry) => entry.id === 'feishu')) {
+    entries.push({ id: 'feishu' });
   }
   return entries.map((entry) => registry.create(entry));
 }
@@ -193,7 +228,7 @@ export class Daemon {
         (value): value is string => typeof value === 'string',
       ),
     });
-    this.notifiers = buildNotifiers(this.config, options.consoleSink, this.macOptions());
+    this.notifiers = buildNotifiers(this.config, options.consoleSink, this.desktopOptions());
 
     const kv = new KvRepository(this.storage);
     this.kv = kv;
@@ -427,7 +462,7 @@ export class Daemon {
         }
         this.config = await this.options.reloadConfig();
         this.applySavedInterval();
-        this.notifiers = buildNotifiers(this.config, this.options.consoleSink, this.macOptions());
+        this.notifiers = buildNotifiers(this.config, this.options.consoleSink, this.desktopOptions());
         this.logger.info('config reloaded (notifiers rebuilt; restart to change polling)');
       },
       onShutdown: () => {
@@ -462,8 +497,12 @@ export class Daemon {
     return { pollIntervalSec: value };
   }
 
-  private macOptions(): { platform?: NodeJS.Platform; exec?: MacExec } {
-    return { platform: this.options.platform, exec: this.options.macExec };
+  private desktopOptions(): DesktopOptions {
+    return {
+      platform: this.options.platform,
+      macExec: this.options.macExec,
+      windowsExec: this.options.windowsExec,
+    };
   }
 
   private async sendTest(

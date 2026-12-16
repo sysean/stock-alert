@@ -11,6 +11,10 @@ export type {
 } from './registry.js';
 export { MacNotifier } from './mac.js';
 export type { MacExec, MacNotifierOptions } from './mac.js';
+export { WindowsNotifier } from './windows.js';
+export type { WindowsExec, WindowsNotifierOptions } from './windows.js';
+export { FeishuNotifier } from './feishu.js';
+export type { FeishuClock, FeishuNotifierOptions } from './feishu.js';
 export { DiscordNotifier } from './discord.js';
 export type {
   DiscordClock,
