@@ -57,7 +57,11 @@ const state = {
   intraday: {},
   lastPrices: new Map(),
   lastOk: null,
-  sort: load('sa.sort', 'proximity'),
+  // Each board keeps its own ordering: level proximity for stocks, ranking by change for indices.
+  sorts: {
+    stocks: load('sa.sort.stocks', 'proximity'),
+    indexes: load('sa.sort.indexes', 'change'),
+  },
   query: '',
   eventKind: 'all',
   logs: [],
@@ -589,7 +593,7 @@ function renderBoardPanel(kind, all, firedCounts) {
     panel.replaceChildren(emptyBoard(kind));
     return;
   }
-  const rows = sortRows(filterRows(all, state.query), state.sort);
+  const rows = sortRows(filterRows(all, state.query), state.sorts[kind] ?? 'proximity');
   let cols = panel.querySelector('.cols');
   if (!cols) {
     panel.replaceChildren();
@@ -882,6 +886,7 @@ function selectTab(tab, focus) {
     if (selected && focus) button.focus();
   }
   $('#board-tools').hidden = tab !== 'stocks' && tab !== 'indexes';
+  if (tab === 'stocks' || tab === 'indexes') syncSortSelect();
   $('#events-tools').hidden = tab !== 'events';
   $('#logs-tools').hidden = tab !== 'logs';
   if (tab === 'alerts') renderAlerts();
@@ -916,10 +921,15 @@ $('#interval').addEventListener('change', async (event) => {
   await refresh();
 });
 
-$('#sort').value = state.sort;
+function syncSortSelect() {
+  const current = state.sorts[state.tab] ?? 'proximity';
+  $('#sort').value = current;
+}
+
 $('#sort').addEventListener('change', (event) => {
-  state.sort = event.target.value;
-  save('sa.sort', state.sort);
+  if (state.tab !== 'stocks' && state.tab !== 'indexes') return;
+  state.sorts[state.tab] = event.target.value;
+  save(`sa.sort.${state.tab}`, state.sorts[state.tab]);
   renderBoard();
 });
 $('#search').addEventListener('input', (event) => {
@@ -1275,6 +1285,7 @@ document.addEventListener('keydown', (event) => {
 
 /* ---------- start ---------- */
 
+syncSortSelect();
 const initial = location.hash.slice(1);
 // Older links used #board for what is now the stock board.
 selectTab(TABS.includes(initial) ? initial : initial === 'board' ? 'stocks' : 'stocks');
