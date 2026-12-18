@@ -22,6 +22,10 @@ export interface EastmoneyBoardSourceOptions {
   catalogTtlMs?: number;
   /** Last good quotes keep polling alive while the board API hiccups. */
   quoteCacheTtlMs?: number;
+  /** Boards quoted more recently than this are served from cache: polling them every few seconds gets the IP blocked. */
+  quoteRefreshMs?: number;
+  /** First wait after a failed quote request; it doubles on each further failure, up to 5 minutes. */
+  failureCooldownMs?: number;
   /** The catalog is small and the API rate-limits hard, so it is persisted next to the database. */
   cachePath?: string;
 }
@@ -50,6 +54,9 @@ const CONCEPT_BOARD_FILTER = 'm:90+t:3';
 const BOARD_SECID_PREFIX = '90.';
 const CATALOG_TTL_MS = 60 * 60 * 1000;
 const QUOTE_CACHE_TTL_MS = 5 * 60 * 1000;
+const QUOTE_REFRESH_MS = 15_000;
+const FAILURE_COOLDOWN_MS = 30_000;
+const MAX_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
 const PAGE_SIZE = 100;
 /** A cold catalog fetch must never stall a dashboard request: the API can be very slow. */
 const CATALOG_DEADLINE_MS = 12_000;
@@ -86,6 +93,14 @@ export class EastmoneyBoardSource implements MarketDataSource {
 
   private readonly quoteCacheTtlMs: number;
 
+  private readonly quoteRefreshMs: number;
+
+  private readonly failureCooldownMs: number;
+
+  private quoteFailures = 0;
+
+  private quoteRetryAt = 0;
+
   private readonly cachePath?: string;
 
   private catalog?: CatalogCache;
@@ -100,6 +115,8 @@ export class EastmoneyBoardSource implements MarketDataSource {
     this.hosts = options.hosts ?? DEFAULT_HOSTS;
     this.catalogTtlMs = options.catalogTtlMs ?? CATALOG_TTL_MS;
     this.quoteCacheTtlMs = options.quoteCacheTtlMs ?? QUOTE_CACHE_TTL_MS;
+    this.quoteRefreshMs = options.quoteRefreshMs ?? QUOTE_REFRESH_MS;
+    this.failureCooldownMs = options.failureCooldownMs ?? FAILURE_COOLDOWN_MS;
     this.cachePath = options.cachePath;
     this.loadPersistedCatalog();
   }
@@ -230,10 +247,41 @@ export class EastmoneyBoardSource implements MarketDataSource {
     if (wanted.length === 0) {
       return [];
     }
+    const startedAt = this.clock.now().getTime();
+    const recent = wanted.every((code) => {
+      const cached = this.quoteCache.get(code);
+      return cached !== undefined && startedAt - cached.at < this.quoteRefreshMs;
+    });
+    if (recent) {
+      return this.cachedQuotes(wanted, startedAt);
+    }
+    if (startedAt < this.quoteRetryAt) {
+      const waitSec = Math.ceil((this.quoteRetryAt - startedAt) / 1000);
+      return this.cachedOrThrow(
+        wanted,
+        startedAt,
+        new Error(`Eastmoney cooling down after failure, next try in ${waitSec}s`),
+      );
+    }
+
     const secids = wanted.map((code) => `${BOARD_SECID_PREFIX}${code}`).join(',');
-    const body = await this.getJson(
-      `/api/qt/ulist.np/get?fltt=2&secids=${encodeURIComponent(secids)}&fields=f2,f3,f12,f14,f18,f124`,
-    );
+    let body: unknown;
+    try {
+      body = await this.getJson(
+        `/api/qt/ulist.np/get?fltt=2&secids=${encodeURIComponent(secids)}&fields=f2,f3,f12,f14,f18,f124`,
+      );
+    } catch (error) {
+      // Back off so a refusing API is not hammered on every poll, which only prolongs a block.
+      this.quoteFailures += 1;
+      const cooldown = Math.min(
+        this.failureCooldownMs * 2 ** (this.quoteFailures - 1),
+        MAX_FAILURE_COOLDOWN_MS,
+      );
+      this.quoteRetryAt = this.clock.now().getTime() + cooldown;
+      return this.cachedOrThrow(wanted, startedAt, error);
+    }
+    this.quoteFailures = 0;
+    this.quoteRetryAt = 0;
     const rows = (body as ListPayload).data?.diff ?? [];
     const fetchedAt = this.clock.now().toISOString();
     const byCode = new Map<string, Quote>();
@@ -269,6 +317,22 @@ export class EastmoneyBoardSource implements MarketDataSource {
       }
       return [];
     });
+  }
+
+  /** Last good quotes still within the cache TTL, keeping their original timestamps. */
+  private cachedQuotes(wanted: string[], now: number): Quote[] {
+    return wanted.flatMap((code) => {
+      const cached = this.quoteCache.get(code);
+      return cached !== undefined && now - cached.at < this.quoteCacheTtlMs ? [{ ...cached.quote }] : [];
+    });
+  }
+
+  private cachedOrThrow(wanted: string[], now: number, error: unknown): Quote[] {
+    const cached = this.cachedQuotes(wanted, now);
+    if (cached.length > 0) {
+      return cached;
+    }
+    throw error instanceof Error ? error : new Error(String(error));
   }
 
   private async fetchCatalog(): Promise<BoardRow[]> {

@@ -45,6 +45,8 @@ export interface RunOnceResult {
   quotes: Quote[];
   firedEventIds: string[];
   dispatchResults: DispatchResult[];
+  /** Alert codes the sources returned no quote for; those alerts were not evaluated this round. */
+  unquotedCodes: string[];
 }
 
 /** The stock's name (falling back to its code) is the headline of every alert message. */
@@ -118,6 +120,7 @@ export async function runOnce(
 
   const currentQuotes = new Map(fetchedQuotes.map((quote) => [quote.code, quote]));
   const firedEventIds: string[] = [];
+  const unquoted = new Set<string>();
   const dispatchResults: DispatchResult[] = [];
 
   for (const snapshot of enabledAlerts) {
@@ -129,7 +132,9 @@ export async function runOnce(
     }
     const current = currentQuotes.get(alert.code);
     if (current === undefined) {
-      throw new Error(`No quote returned for ${alert.code}`);
+      // One source being down must not stop alerts on the others.
+      unquoted.add(alert.code);
+      continue;
     }
     const state = deps.alerts.getState(alert.id) ?? { name: 'armed' };
     const evaluation = evaluateAlert(
@@ -171,5 +176,6 @@ export async function runOnce(
     quotes: fetchedQuotes,
     firedEventIds,
     dispatchResults,
+    unquotedCodes: [...unquoted],
   };
 }

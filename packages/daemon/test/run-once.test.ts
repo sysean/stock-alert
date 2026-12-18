@@ -193,6 +193,23 @@ it('does not fail when the source omits a watchlist-only quote', async () => {
   }
 });
 
+it('skips an alert whose quote is missing and still evaluates the others', async () => {
+  const { deps, storage, alerts } = createDeps();
+  try {
+    alerts.create({ ...alert, id: 'alert-board', code: 'BK0877', level: 3000 });
+    const marketData = {
+      getQuotes: async () => [quote(101, '2026-10-07T01:00:01.000Z')],
+    };
+    deps.quotes.upsert(quote(99, '2026-10-07T01:00:00.000Z'), '2026-10-07T01:00:00.000Z');
+    const result = await runOnce({ ...deps, marketData }, new Date('2026-10-07T01:00:01.000Z'));
+    expect(result.firedEventIds).toHaveLength(1);
+    expect(result.unquotedCodes).toEqual(['BK0877']);
+    expect(alerts.getState('alert-board')).toBeUndefined();
+  } finally {
+    storage.close();
+  }
+});
+
 it('uses the stock name as the title and a one-line message as the body', async () => {
   const { deps, source, storage } = createDeps();
   try {

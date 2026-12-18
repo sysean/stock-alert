@@ -43,6 +43,7 @@ import { IntradayService } from './intraday.js';
 import { OverviewService } from './overview.js';
 import { acquirePidfile, removePidfile } from './pidfile.js';
 import { alertBody, alertTitle, runOnce, type MarketDataBatch } from './run-once.js';
+import { createQuoteBatch } from './quote-batch.js';
 import { PollScheduler } from './scheduler.js';
 
 export interface DaemonOptions {
@@ -181,6 +182,9 @@ export class Daemon {
 
   private readonly logger: Logger;
 
+  /** Codes of alerts skipped last poll for lack of a quote, so the warning is logged once per change. */
+  private lastUnquoted = '';
+
   private readonly calendar: { isMarketOpen(date: Date): Promise<boolean> };
 
   private readonly marketData: MarketDataBatch;
@@ -261,17 +265,17 @@ export class Daemon {
         this.sinaIntraday = (code) => sina.getIntraday!(code);
       }
       // Concept boards (BK codes) come from Eastmoney; everything else stays on the Sina/tushare path.
-      this.marketData = {
-        getQuotes: async (codes: string[]) => {
-          const boardCodes = codes.filter((code) => isBoardCode(code));
-          const otherCodes = codes.filter((code) => !isBoardCode(code));
-          const [quotes, boardQuotes] = await Promise.all([
-            otherCodes.length === 0 ? Promise.resolve([]) : router.getQuotes(otherCodes),
-            boardCodes.length === 0 ? Promise.resolve([]) : this.boards.getQuotes(boardCodes),
-          ]);
-          return [...quotes, ...boardQuotes];
-        },
-      };
+      // A board outage only drops board quotes; stocks keep polling and alerting.
+      this.marketData = createQuoteBatch({
+        main: router,
+        boards: this.boards,
+        isBoard: isBoardCode,
+        onBoardError: (error) =>
+          this.logger.warn('board quotes unavailable, stocks keep polling', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        onBoardRecovered: () => this.logger.info('board quotes recovered'),
+      });
       if (this.symbols === undefined && this.config.secrets.tushareToken !== undefined) {
         this.symbols = router;
       }
@@ -399,6 +403,11 @@ export class Daemon {
     if (result.firedEventIds.length > 0) {
       this.logger.info('alerts fired', { count: result.firedEventIds.length });
     }
+    const unquoted = result.unquotedCodes.join(',');
+    if (unquoted !== this.lastUnquoted && unquoted !== '') {
+      this.logger.warn('alerts skipped: no quote', { codes: result.unquotedCodes });
+    }
+    this.lastUnquoted = unquoted;
   }
 
   private dispatch(notification: AlertNotification): Promise<unknown> {

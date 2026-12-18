@@ -153,3 +153,84 @@ it('serves the last good quote when the API drops a board', async () => {
   expect(first[0]?.price).toBe(3000);
   expect(second[0]?.price).toBe(3000);
 });
+
+function mutableClock(start: string) {
+  let now = new Date(start).getTime();
+  return {
+    now: () => new Date(now),
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+const oneBoard = () => jsonResponse(quotePage([{ code: 'BK0877', name: 'PCB', price: 3000, prevClose: 2900 }]));
+
+it('does not ask again for boards it quoted within the refresh interval', async () => {
+  const clock = mutableClock('2026-12-18T02:00:00Z');
+  const http = new StubHttp(oneBoard);
+  const source = new EastmoneyBoardSource({ http, clock, quoteRefreshMs: 15_000 });
+
+  await source.getQuotes(['BK0877']);
+  clock.advance(5_000);
+  await expect(source.getQuotes(['BK0877'])).resolves.toHaveLength(1);
+  expect(http.requests).toHaveLength(1);
+
+  clock.advance(15_000);
+  await source.getQuotes(['BK0877']);
+  expect(http.requests).toHaveLength(2);
+});
+
+it('serves recent cached quotes when the API refuses the connection', async () => {
+  const clock = mutableClock('2026-12-18T02:00:00Z');
+  let down = false;
+  const http = new StubHttp(() => (down ? new Error('fetch failed') : oneBoard()));
+  const source = new EastmoneyBoardSource({ http, clock, quoteRefreshMs: 0, hosts: ['https://only.example'] });
+
+  await source.getQuotes(['BK0877']);
+  down = true;
+  clock.advance(60_000);
+  const quotes = await source.getQuotes(['BK0877']);
+  expect(quotes).toHaveLength(1);
+  expect(quotes[0]?.ts).toBe('2026-12-18T02:00:00.000Z');
+});
+
+it('backs off after a failure instead of hitting a refusing API on every poll', async () => {
+  const clock = mutableClock('2026-12-18T02:00:00Z');
+  let down = true;
+  const http = new StubHttp(() => (down ? new Error('fetch failed') : oneBoard()));
+  const source = new EastmoneyBoardSource({
+    http,
+    clock,
+    quoteRefreshMs: 0,
+    failureCooldownMs: 30_000,
+    hosts: ['https://only.example'],
+  });
+
+  await expect(source.getQuotes(['BK0877'])).rejects.toThrow(/Eastmoney/);
+  expect(http.requests).toHaveLength(1);
+
+  clock.advance(10_000);
+  await expect(source.getQuotes(['BK0877'])).rejects.toThrow(/cooling down/);
+  expect(http.requests).toHaveLength(1);
+
+  // The second failure doubles the wait.
+  clock.advance(20_000);
+  await expect(source.getQuotes(['BK0877'])).rejects.toThrow(/Eastmoney/);
+  expect(http.requests).toHaveLength(2);
+  clock.advance(30_000);
+  await expect(source.getQuotes(['BK0877'])).rejects.toThrow(/cooling down/);
+  expect(http.requests).toHaveLength(2);
+
+  down = false;
+  clock.advance(30_000);
+  await expect(source.getQuotes(['BK0877'])).resolves.toHaveLength(1);
+  expect(http.requests).toHaveLength(3);
+
+  // A success resets the backoff.
+  down = true;
+  await expect(source.getQuotes(['BK0877'])).resolves.toHaveLength(1);
+  clock.advance(30_000);
+  await source.getQuotes(['BK0877']);
+  expect(http.requests).toHaveLength(5);
+});
